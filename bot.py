@@ -6,7 +6,7 @@ import os
 
 # ==========================================
 # ВСТАВЬ СЮДА СВОИ ДАННЫЕ:
-BOT_TOKEN = '9089598895:AAGcQo9XMaJBWwsL0j72iwFfqFTocaY0yEk' # Например: 1234567890:ABCdefGhIJKlmNoPQRsTUVwxyZ
+BOT_TOKEN = '8936539212:AAGs4zv1y3nHrywWJBP5_-dyqcnm71M8pdc' # Например: 1234567890:ABCdefGhIJKlmNoPQRsTUVwxyZ
 WEB_APP_URL = 'https://super-pothos-77c09b.netlify.app/' # Ссылка от Netlify (с https://)
 # ==========================================
 
