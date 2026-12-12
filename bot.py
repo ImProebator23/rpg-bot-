@@ -7,7 +7,7 @@ import os
 # ==========================================
 # ВСТАВЬ СЮДА СВОИ ДАННЫЕ:
 BOT_TOKEN = '8936539212:AAGs4zv1y3nHrywWJBP5_-dyqcnm71M8pdc' # Например: 1234567890:ABCdefGhIJKlmNoPQRsTUVwxyZ
-WEB_APP_URL = 'https://earnest-malasada-84b5b5.netlify.app/' # Ссылка от Netlify (с https://)
+WEB_APP_URL = 'https://luminous-treacle-39c7ec.netlify.app/' # Ссылка от Netlify (с https://)
 # ==========================================
 
 bot = telebot.TeleBot(BOT_TOKEN)
