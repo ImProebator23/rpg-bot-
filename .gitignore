@@ -1,0 +1,85 @@
+# ==========================================
+# PATH RPG 4.0
+# ==========================================
+
+# Secret environment variables
+.env
+.env.*
+!.env.example
+
+# API keys and credentials
+secrets/
+credentials/
+credentials.json
+secrets.json
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Python packages
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Logs
+*.log
+logs/
+debug.log
+error.log
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
+# Temporary files
+tmp/
+temp/
+cache/
+.cache/
+*.tmp
+*.bak
+*.swp
+
+# Generated game content
+generated_images/
+generated_videos/
+uploads/
+exports/
+backups/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Development tools
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Operating systems
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Node.js
+node_modules/
