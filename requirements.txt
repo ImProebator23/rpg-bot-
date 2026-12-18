@@ -1,2 +1,30 @@
-pyTelegramBotAPI
-flask
+# ==========================================
+# PATH RPG 4.0 — Server Dependencies
+# ==========================================
+
+# Web server
+Flask>=3.1,<4
+flask-cors>=5,<7
+waitress>=3.0,<4
+
+# Telegram Bot
+pyTelegramBotAPI>=4.26,<5
+
+# PostgreSQL / Neon
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
+
+# Google Gemini AI
+google-genai>=1.0,<2
+
+# HTTP requests
+requests>=2.32,<3
+
+# Data validation
+pydantic>=2.10,<3
+
+# Environment configuration
+python-dotenv>=1.0,<2
+
+# Retry logic
+tenacity>=9.0,<10
