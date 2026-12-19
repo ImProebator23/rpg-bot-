@@ -9,7 +9,9 @@ import memory
 import turns
 import usage
 import world_changes
+
 from auth import (
+    AuthError,
     get_user,
     get_user_limits,
     require_game_available,
@@ -110,7 +112,6 @@ def fit_previous_scene(
     previous_scene: str,
 ) -> str:
     limit = config.AI_MAX_CONTEXT_CHARACTERS
-
     text = previous_scene[:6000]
 
     while text:
@@ -155,6 +156,7 @@ def prepare_generation(
                 )
 
             preparation["story"] = story
+
             preparation["previous_scene"] = fit_previous_scene(
                 action,
                 preparation["context"],
@@ -204,7 +206,11 @@ def insert_new_messages(
         VALUES (%s, %s, 'user', %s)
         RETURNING id, created_at
         """,
-        (story["id"], turn_number, action),
+        (
+            story["id"],
+            turn_number,
+            action,
+        ),
     ).fetchone()
 
     assistant_message = conn.execute(
@@ -246,6 +252,7 @@ def update_story_state(
     world_state = dict(story.get("world_state") or {})
 
     world_state["next_event"] = scene.next_event or None
+
     world_state["minutes_to_event"] = (
         scene.minutes_to_event
         if scene.minutes_to_event >= 0
@@ -310,7 +317,7 @@ def save_generated_scene(
             request_id,
         )
 
-               revision = story["revision"] + 1
+        revision = story["revision"] + 1
         regenerated = mode == "regenerate"
 
         world_changes.process_world_changes(
@@ -554,7 +561,11 @@ def play_turn(
         )
 
     except Exception as exc:
-        error_code = getattr(exc, "code", "GAME_INTERNAL_ERROR")
+        error_code = getattr(
+            exc,
+            "code",
+            "GAME_INTERNAL_ERROR",
+        )
 
         mark_failed_safely(
             user_id,
@@ -574,13 +585,13 @@ def play_turn(
 
         if isinstance(
             exc,
-            (StoryError, gemini.AIError, usage.UsageError),
+            (
+                StoryError,
+                gemini.AIError,
+                usage.UsageError,
+                AuthError,
+            ),
         ):
-            raise
-
-        from auth import AuthError
-
-        if isinstance(exc, AuthError):
             raise
 
         logger.error(
@@ -594,7 +605,10 @@ def play_turn(
             500,
         ) from exc
 
-    finish_usage_safely(usage_id, result=result)
+    finish_usage_safely(
+        usage_id,
+        result=result,
+    )
 
     return response
 
@@ -641,7 +655,11 @@ def regenerate_game(
     require_player(user_id)
 
     with db() as conn:
-        story = require_story(conn, user_id, story_id)
+        story = require_story(
+            conn,
+            user_id,
+            story_id,
+        )
 
         row = conn.execute(
             """
@@ -651,7 +669,10 @@ def regenerate_game(
               AND turn_number = %s
               AND role = 'user'
             """,
-            (story["id"], story["total_turns"]),
+            (
+                story["id"],
+                story["total_turns"],
+            ),
         ).fetchone()
 
     if not row:
