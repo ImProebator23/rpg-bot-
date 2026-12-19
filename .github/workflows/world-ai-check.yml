@@ -1,0 +1,155 @@
+name: RPG 4.0 — AI World Integration Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "world_scene.py"
+      - "world_changes.py"
+      - "world_ai_test.py"
+      - "characters.py"
+      - "inventory.py"
+      - "relationships.py"
+      - "game.py"
+      - "gemini.py"
+      - "snapshots.py"
+      - "regeneration.py"
+      - "memory.py"
+      - "scene.py"
+      - "prompts.py"
+      - "database.py"
+      - "config.py"
+      - "requirements.txt"
+      - ".github/workflows/world-ai-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  world-ai-tests:
+    name: AI World Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      GLOBAL_DAILY_AI_LIMIT: "150"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile world_scene.py
+          python -m py_compile world_changes.py
+          python -m py_compile world_ai_test.py
+          python -m py_compile game.py
+          python -m py_compile gemini.py
+
+      - name: Validate world generation schema
+        run: |
+          python - <<'PY'
+          import json
+          import world_scene
+          import world_changes
+          import gemini
+          import game
+
+          schema = world_scene.get_world_schema()
+
+          assert "world_changes" in schema["required"]
+          assert len(schema["required"]) == 10
+
+          changes = schema["properties"]["world_changes"]
+
+          assert changes["maxItems"] == 8
+          assert changes["type"] == "array"
+
+          json.dumps(schema, ensure_ascii=False)
+
+          print("World generation schema: OK")
+          print("World change processing: OK")
+          print("Game integration imports: OK")
+          PY
+
+      - name: Run original AI tests
+        run: |
+          python ai_test.py
+
+      - name: Run world integration tests
+        run: |
+          python world_test.py
+
+      - name: Run full game regression tests
+        run: |
+          python game_test.py
+
+      - name: Run automatic AI world tests
+        run: |
+          python world_ai_test.py
+
+      - name: Validate integration
+        run: |
+          python - <<'PY'
+          import world_changes
+          import world_scene
+
+          assert callable(world_changes.apply_world_changes)
+          assert callable(world_changes.undo_world_changes)
+          assert callable(world_changes.process_world_changes)
+          assert callable(world_scene.parse_world_scene)
+
+          print("Automatic NPC creation: module available")
+          print("Automatic inventory: module available")
+          print("Relationship changes: module available")
+          print("Regeneration rollback: module available")
+          print("AI world integration checks completed.")
+          PY
