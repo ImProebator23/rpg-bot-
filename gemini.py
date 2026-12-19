@@ -9,8 +9,12 @@ from google.genai import errors, types
 
 import config
 from prompts import build_game_prompt, build_system_prompt
-from scene import GameScene, SceneError, get_scene_schema, parse_scene
-
+from scene import GameScene, SceneError
+from world_scene import (
+    WORLD_INSTRUCTIONS,
+    get_world_schema as get_scene_schema,
+    parse_world_scene as parse_scene,
+)
 logger = logging.getLogger(__name__)
 
 PROVIDER = "google"
@@ -238,7 +242,9 @@ def request_generation(
             model=model,
             contents=game_prompt,
             config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
+                system_instruction=(
+                    system_prompt + "\n\n" + WORLD_INSTRUCTIONS
+                ),
                 temperature=config.AI_TEMPERATURE,
                 max_output_tokens=config.AI_MAX_OUTPUT_TOKENS,
                 response_mime_type="application/json",
