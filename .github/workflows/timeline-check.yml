@@ -1,0 +1,141 @@
+name: RPG 4.0 — Timeline and Quests Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "game_clock.py"
+      - "quests.py"
+      - "events.py"
+      - "timeline_test.py"
+      - "memory.py"
+      - "stories.py"
+      - "database.py"
+      - "config.py"
+      - "scene.py"
+      - "requirements.txt"
+      - ".github/workflows/timeline-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  timeline-tests:
+    name: Calendar Quests and Events Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      GLOBAL_DAILY_AI_LIMIT: "150"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile game_clock.py
+          python -m py_compile quests.py
+          python -m py_compile events.py
+          python -m py_compile timeline_test.py
+
+      - name: Validate game calendar
+        run: |
+          python - <<'PY'
+          import game_clock
+          import quests
+          import events
+
+          calendar = game_clock.build_calendar(
+              "22.06.1941 04:00",
+              120,
+          )
+
+          assert calendar["current"]["hour"] == 6
+          assert calendar["current"]["weekday"] == "Воскресенье"
+          assert len(quests.QUEST_TYPES) == 8
+          assert len(events.EVENT_TYPES) == 13
+
+          print("Calendar configuration: OK")
+          print("Quest types:", len(quests.QUEST_TYPES))
+          print("Event types:", len(events.EVENT_TYPES))
+          print("Historical date calculation: OK")
+          PY
+
+      - name: Run timeline integration tests
+        run: |
+          python timeline_test.py
+
+      - name: Run game cycle regression tests
+        run: |
+          python game_test.py
+
+      - name: Run AI world regression tests
+        run: |
+          python world_ai_test.py
+
+      - name: Validate configuration
+        run: |
+          python - <<'PY'
+          import config
+          import game_clock
+          import events
+          import quests
+
+          assert config.FEATURE_GAME_TIME
+          assert config.FEATURE_QUESTS
+          assert events.MAX_PENDING_EVENTS > 0
+          assert config.MEMORY_MAX_ACTIVE_QUESTS > 0
+
+          print("Game time: enabled")
+          print("Quests: enabled")
+          print("Pending events:", events.MAX_PENDING_EVENTS)
+          print("Timeline tests completed successfully.")
+          PY
