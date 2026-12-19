@@ -310,7 +310,7 @@ def save_generated_scene(
             request_id,
         )
 
-       revision = story["revision"] + 1
+               revision = story["revision"] + 1
         regenerated = mode == "regenerate"
 
         world_changes.process_world_changes(
