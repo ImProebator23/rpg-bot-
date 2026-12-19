@@ -1,0 +1,119 @@
+name: RPG 4.0 — AI and Memory Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "gemini.py"
+      - "memory.py"
+      - "ai_test.py"
+      - "scene.py"
+      - "scene_test.py"
+      - "prompts.py"
+      - "config.py"
+      - "database.py"
+      - "requirements.txt"
+      - ".github/workflows/ai-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ai-tests:
+    name: Gemini and Memory Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile gemini.py
+          python -m py_compile memory.py
+          python -m py_compile ai_test.py
+
+      - name: Check module imports
+        run: |
+          python - <<'PY'
+          import config
+          import gemini
+          import memory
+          import scene
+          import prompts
+
+          from google import genai
+          from google.genai import types
+
+          print("Google GenAI SDK imported successfully.")
+          print("Gemini module imported successfully.")
+          print("Memory module imported successfully.")
+          print("Scene module imported successfully.")
+          print("Prompts module imported successfully.")
+          PY
+
+      - name: Run scene regression tests
+        run: |
+          python scene_test.py
+
+      - name: Run Gemini and memory tests
+        run: |
+          python ai_test.py
+
+      - name: Validate AI configuration
+        run: |
+          python - <<'PY'
+          import config
+          import gemini
+          import memory
+
+          status = gemini.get_ai_status()
+
+          assert status["enabled"] is True
+          assert status["model_configured"] is True
+          assert status["max_attempts"] <= 3
+          assert status["max_concurrent"] >= 1
+
+          assert config.MEMORY_ENABLED is True
+          assert config.MEMORY_RECENT_MESSAGES > 0
+          assert config.MEMORY_MAX_CHARACTERS > 0
+
+          assert "api_key" not in status
+          assert "token" not in status
+
+          print("AI configuration: OK")
+          print("Memory configuration: OK")
+          print("Maximum attempts:", status["max_attempts"])
+          print("Concurrent generations:", status["max_concurrent"])
+          print("Queue capacity:", status["max_queue"])
+          print("No real API requests were performed.")
+          PY
