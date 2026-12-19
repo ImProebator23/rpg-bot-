@@ -1,0 +1,130 @@
+name: RPG 4.0 — World Systems Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "characters.py"
+      - "relationships.py"
+      - "inventory.py"
+      - "world_test.py"
+      - "stories.py"
+      - "memory.py"
+      - "database.py"
+      - "config.py"
+      - "auth.py"
+      - "requirements.txt"
+      - ".github/workflows/world-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  world-tests:
+    name: Characters Relationships and Inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      MEMORY_ENABLED: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile characters.py
+          python -m py_compile relationships.py
+          python -m py_compile inventory.py
+          python -m py_compile world_test.py
+
+      - name: Validate world modules
+        run: |
+          python - <<'PY'
+          import characters
+          import relationships
+          import inventory
+          import memory
+
+          assert len(characters.CHARACTER_TYPES) == 3
+          assert len(relationships.METRICS) == 6
+          assert len(relationships.RELATIONSHIP_TYPES) == 18
+          assert len(inventory.ITEM_CATEGORIES) == 20
+          assert len(inventory.RARITIES) == 6
+
+          print("Character configuration: OK")
+          print("Relationship configuration: OK")
+          print("Inventory configuration: OK")
+          print("Memory imports: OK")
+          PY
+
+      - name: Run world integration tests
+        run: |
+          python world_test.py
+
+      - name: Run game cycle regression tests
+        run: |
+          python game_test.py
+
+      - name: Validate feature configuration
+        run: |
+          python - <<'PY'
+          import config
+
+          assert config.FEATURE_CHARACTERS
+          assert config.FEATURE_RELATIONSHIPS
+          assert config.FEATURE_INVENTORY
+          assert config.MAX_CHARACTERS_PER_STORY > 0
+          assert config.MAX_INVENTORY_ITEMS > 0
+
+          print("Characters:", config.MAX_CHARACTERS_PER_STORY)
+          print("Inventory slots:", config.MAX_INVENTORY_ITEMS)
+          print("World systems validation completed.")
+          PY
