@@ -8,7 +8,7 @@ import gemini
 import memory
 import turns
 import usage
-
+import world_changes
 from auth import (
     get_user,
     get_user_limits,
