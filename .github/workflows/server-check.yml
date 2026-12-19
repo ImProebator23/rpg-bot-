@@ -1,0 +1,274 @@
+name: RPG 4.0 — Server Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "*.py"
+      - "requirements.txt"
+      - ".github/workflows/server-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server-check:
+    name: Python Server Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      WEB_APP_URL: "https://example.com"
+      SERVER_URL: "https://example.com"
+
+      DATABASE_URL: "postgresql://test:test@localhost:5432/testdb"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Check dependency compatibility
+        run: python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile config.py
+          python -m py_compile database.py
+          python -m py_compile auth.py
+          python -m py_compile telegram_bot.py
+          python -m py_compile bot.py
+
+      - name: Check server imports
+        run: |
+          python - <<'PY'
+          import config
+          import database
+          import auth
+          import telegram_bot
+          import bot
+
+          print("Configuration imported successfully")
+          print("Database module imported successfully")
+          print("Authentication module imported successfully")
+          print("Telegram module imported successfully")
+          print("Main server imported successfully")
+          print("Application version:", config.APP_VERSION)
+          PY
+
+      - name: Check authentication module
+        run: |
+          python - <<'PY'
+          import auth
+          import config
+
+          assert auth.is_admin(config.ADMIN_ID)
+          assert not auth.is_admin(987654321)
+
+          assert not auth.is_admin(None)
+          assert not auth.is_admin(str(config.ADMIN_ID))
+
+          code = auth.generate_invite_code()
+
+          assert auth.INVITE_PATTERN.fullmatch(code)
+
+          code_hash = auth.hash_invite_code(code)
+
+          assert len(code_hash) == 64
+          assert code_hash == auth.hash_invite_code(code.lower())
+
+          try:
+              auth.verify_telegram_init_data("")
+          except auth.AuthError:
+              print("Empty authorization correctly rejected")
+          else:
+              raise AssertionError("Empty authorization must be rejected")
+
+          limits = auth.get_user_limits(config.ADMIN_ID)
+
+          assert limits["max_stories"] == config.MAX_STORIES_ADMIN
+
+          print("Authentication checks passed")
+          PY
+
+      - name: Check database migration definitions
+        run: |
+          python - <<'PY'
+          import database
+
+          assert isinstance(database.MIGRATIONS, dict)
+          assert 1 in database.MIGRATIONS
+          assert len(database.MIGRATIONS[1]) > 0
+
+          statements = database.MIGRATIONS[1]
+
+          required_tables = [
+              "rpg_users",
+              "rpg_stories",
+              "rpg_messages",
+              "rpg_characters",
+              "rpg_relationships",
+              "rpg_inventory",
+              "rpg_quests",
+              "rpg_memories",
+              "rpg_invites",
+              "rpg_telegram_updates",
+              "rpg_turn_requests",
+          ]
+
+          for table in required_tables:
+              assert any(
+                  f"CREATE TABLE IF NOT EXISTS {table} " in sql
+                  for sql in statements
+              ), f"Missing table: {table}"
+
+          print("Migration definitions found")
+          print("SQL statements:", len(statements))
+          PY
+
+      - name: Check Telegram module
+        run: |
+          python - <<'PY'
+          import telegram_bot
+
+          keyboard = telegram_bot.back_keyboard()
+
+          assert isinstance(keyboard, list)
+          assert keyboard[0][0]["callback_data"] == "start"
+
+          assert "start" in telegram_bot.PLAYER_COMMANDS
+          assert "play" in telegram_bot.PLAYER_COMMANDS
+          assert "admin" in telegram_bot.ADMIN_COMMANDS
+          assert "newcode" in telegram_bot.ADMIN_COMMANDS
+
+          game_button = telegram_bot.game_button()
+
+          assert "web_app" in game_button
+          assert game_button["web_app"]["url"].startswith("https://")
+
+          print("Telegram module checks passed")
+          PY
+
+      - name: Check Flask application
+        run: |
+          python - <<'PY'
+          import bot
+          import config
+
+          app = bot.create_app()
+
+          routes = {
+              rule.rule
+              for rule in app.url_map.iter_rules()
+          }
+
+          required_routes = {
+              "/",
+              "/health",
+              "/ready",
+              "/api/health",
+              "/api/version",
+              config.WEBHOOK_PATH,
+          }
+
+          missing_routes = required_routes - routes
+
+          assert not missing_routes, (
+              f"Missing routes: {missing_routes}"
+          )
+
+          with app.test_client() as client:
+              response = client.get("/")
+
+              assert response.status_code == 200
+
+              data = response.get_json()
+
+              assert data["version"] == config.APP_VERSION
+
+              response = client.get("/health")
+
+              assert response.status_code == 503
+
+              response = client.get("/ready")
+
+              assert response.status_code == 503
+
+              bot.DATABASE_READY.set()
+              bot.SERVER_READY.set()
+
+              response = client.get("/health")
+
+              assert response.status_code == 200
+              assert response.get_json()["status"] == "ok"
+
+              response = client.get("/ready")
+
+              assert response.status_code == 200
+              assert response.get_json()["ready"] is True
+
+              response = client.get("/api/version")
+
+              assert response.status_code == 200
+
+              response = client.get("/api/health")
+
+              assert response.status_code == 200
+
+              response = client.get("/unknown-page")
+
+              assert response.status_code == 404
+
+              response = client.post(
+                  config.WEBHOOK_PATH,
+                  json={},
+              )
+
+              assert response.status_code == 503
+
+              bot.TELEGRAM_WEBHOOK_ENABLED = True
+
+              response = client.post(
+                  config.WEBHOOK_PATH,
+                  json={},
+              )
+
+              assert response.status_code == 403
+
+              print("Flask routes checked successfully")
+
+          print("All basic server checks passed")
+          PY
+
+      - name: Complete
+        run: |
+          echo "========================================"
+          echo "RPG 4.0 SERVER CHECK COMPLETED"
+          echo "========================================"
