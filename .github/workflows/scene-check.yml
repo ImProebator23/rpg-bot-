@@ -1,0 +1,79 @@
+name: RPG 4.0 — Scene Engine Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "prompts.py"
+      - "scene.py"
+      - "scene_test.py"
+      - "requirements.txt"
+      - ".github/workflows/scene-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scene-tests:
+    name: RPG Scene and Narrative Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile prompts.py
+          python -m py_compile scene.py
+          python -m py_compile scene_test.py
+
+      - name: Run RPG scene tests
+        run: |
+          python scene_test.py
+
+      - name: Validate game configuration
+        run: |
+          python - <<'PY'
+          import json
+          from prompts import get_prompt_settings
+          from scene import get_scene_schema
+
+          settings = get_prompt_settings()
+          schema = get_scene_schema()
+
+          assert len(settings["genres"]) >= 16
+          assert len(settings["difficulties"]) >= 5
+          assert len(settings["styles"]) >= 6
+          assert len(settings["perspectives"]) == 3
+          assert len(settings["response_lengths"]) == 3
+
+          assert schema["type"] == "object"
+          assert len(schema["required"]) == 9
+
+          json.dumps(schema, ensure_ascii=False)
+
+          print("RPG configuration validated successfully.")
+          print("Genres:", len(settings["genres"]))
+          print("Difficulties:", len(settings["difficulties"]))
+          print("Narrative styles:", len(settings["styles"]))
+          print("Perspectives:", len(settings["perspectives"]))
+          print("Response lengths:", len(settings["response_lengths"]))
+          print("Scene schema: OK")
+          PY
