@@ -1,0 +1,125 @@
+name: RPG 4.0 — Game Engine Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "stories.py"
+      - "turns.py"
+      - "usage.py"
+      - "game.py"
+      - "engine_test.py"
+      - "config.py"
+      - "database.py"
+      - "auth.py"
+      - "prompts.py"
+      - "requirements.txt"
+      - ".github/workflows/engine-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine-tests:
+    name: Stories Turns and Usage Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+      GLOBAL_DAILY_AI_LIMIT: "150"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile stories.py
+          python -m py_compile turns.py
+          python -m py_compile usage.py
+          python -m py_compile engine_test.py
+
+      - name: Check engine imports
+        run: |
+          python - <<'PY'
+          import config
+          import database
+          import stories
+          import turns
+          import usage
+
+          print("Stories module: OK")
+          print("Turns module: OK")
+          print("Usage module: OK")
+          print("Database module: OK")
+          PY
+
+      - name: Run game engine integration tests
+        run: |
+          python engine_test.py
+
+      - name: Validate engine configuration
+        run: |
+          python - <<'PY'
+          import config
+          import turns
+
+          assert config.MAX_STORIES_PER_USER > 0
+          assert config.MAX_STORIES_ADMIN >= config.MAX_STORIES_PER_USER
+          assert config.MAX_HISTORY_PAGE_SIZE > 0
+          assert config.GLOBAL_DAILY_AI_LIMIT > 0
+          assert config.AI_MAX_CONCURRENT_REQUESTS > 0
+          assert turns.get_lease_seconds() > config.AI_TIMEOUT_SECONDS
+
+          print("Game engine configuration: OK")
+          print("Turn lease:", turns.get_lease_seconds())
+          print("Player story limit:", config.MAX_STORIES_PER_USER)
+          print("Admin story limit:", config.MAX_STORIES_ADMIN)
+          print("Daily generation limit:", config.GLOBAL_DAILY_AI_LIMIT)
+          print("All engine checks completed.")
+          PY
