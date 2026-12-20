@@ -1,0 +1,210 @@
+name: RPG 4.0 — Secure Account API Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "api_core.py"
+      - "api_account.py"
+      - "api_app.py"
+      - "api_account_test.py"
+      - "auth.py"
+      - "bot.py"
+      - "config.py"
+      - "database.py"
+      - "stories.py"
+      - "usage.py"
+      - "achievement_catalog.py"
+      - "achievement_storage.py"
+      - "achievements.py"
+      - "requirements.txt"
+      - ".github/workflows/api-account-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-account-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  account-api:
+    name: Secure Telegram Account API and Permissions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      WEB_APP_URL: "https://example.com"
+      SERVER_URL: "https://example.com"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      TELEGRAM_AUTH_MAX_AGE: "3600"
+
+      REGISTRATION_OPEN: "false"
+      MAINTENANCE_MODE: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_CLOUD_SAVES: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check API syntax
+        run: |
+          python -m py_compile \
+            api_core.py \
+            api_account.py \
+            api_app.py \
+            api_account_test.py
+
+      - name: Check API security configuration
+        run: |
+          python - <<'PY'
+          import api_core
+          import api_account
+          import api_app
+
+          core = api_core.get_api_core_info()
+          account = api_account.get_account_api_info()
+          application = api_app.get_application_api_info()
+
+          assert core["telegram_authentication"]
+          assert core["server_identity_only"]
+          assert core["rate_limiting"]
+          assert core["strict_json"]
+          assert core["duplicate_json_protection"]
+          assert core["safe_error_responses"]
+          assert not core["client_admin_flags"]
+
+          assert account["route_count"] == 9
+          assert account["invitation_activation"]
+          assert account["profile"]
+          assert account["notifications"]
+          assert account["achievements"]
+          assert not account["client_identity_allowed"]
+
+          assert application["uses_existing_server"]
+          assert application["protected_routes"]
+
+          print("API security configuration verified")
+          PY
+
+      - name: Check registered Flask endpoints
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_account
+
+          app = api_app.create_api_app()
+
+          routes = api_app.get_registered_api_routes(app)
+
+          paths = {
+              route["path"]
+              for route in routes
+          }
+
+          for path in api_account.ACCOUNT_ROUTES:
+              assert path in paths, path
+
+          assert "/api/health" in paths
+          assert "/api/version" in paths
+
+          for route in routes:
+              print(route["methods"], route["path"])
+
+          print("All account API routes registered")
+          PY
+
+      - name: Run protected account API tests
+        run: python api_account_test.py
+
+      - name: Run achievements regression tests
+        run: python achievements_test.py
+
+      - name: Run story branches regression tests
+        run: python branches_test.py
+
+      - name: Run independent worlds regression tests
+        run: python branches_integration_test.py
+
+      - name: Run savepoint regression tests
+        run: python savepoints_test.py
+
+      - name: Run restore regression tests
+        run: python restore_test.py
+
+      - name: Run recovery regression tests
+        run: python restore_recovery_test.py
+
+      - name: Run full game regression tests
+        run: python game_test.py
+
+      - name: API checks completed
+        run: |
+          echo "Protected account API verified"
+          echo "Telegram authorization verified"
+          echo "Invitation activation verified"
+          echo "Account permissions verified"
+          echo "Profile and statistics verified"
+          echo "Achievement API verified"
+          echo "Request validation verified"
+          echo "Regression tests completed"
