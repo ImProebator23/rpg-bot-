@@ -18,7 +18,8 @@ from api_core import (
 )
 
 
-ACCOUNT_API_VERSION = 1
+ACCOUNT_API_VERSION = 2
+
 
 account_api = Blueprint(
     "account_api",
@@ -101,6 +102,106 @@ def public_usage(user_id):
         key: result[key]
         for key in allowed
         if key in result
+    }
+
+
+def public_account_statistics(user):
+    user_id = user["telegram_id"]
+
+    statistics = auth.get_user_statistics(user_id)
+
+    allowed = (
+        "stories",
+        "archived_stories",
+        "favorite_stories",
+        "deleted_stories",
+        "ai_requests_today",
+    )
+
+    result = {
+        key: statistics[key]
+        for key in allowed
+        if key in statistics
+    }
+
+    result["total_turns"] = int(user["total_turns"])
+    result["total_stories"] = int(user["total_stories"])
+
+    return result
+
+
+def build_achievement_response(result):
+    items = result["items"]
+    newly_unlocked = result["new_achievements"]
+    summary = result["statistics"]
+
+    return {
+        "items": items,
+        "total": summary["total"],
+        "filtered_total": result["total"],
+        "summary": summary,
+        "newly_unlocked": newly_unlocked,
+        "new_count": len(newly_unlocked),
+        "new_points": sum(
+            item["points"]
+            for item in newly_unlocked
+        ),
+    }
+
+
+def build_achievement_check_response(result):
+    return {
+        "newly_unlocked": result["new_achievements"],
+        "new_count": result["new_count"],
+        "new_points": result["new_points"],
+        "summary": result["statistics"],
+    }
+
+
+def build_player_statistics(user):
+    user_id = user["telegram_id"]
+
+    statistics = public_account_statistics(user)
+
+    if not config.FEATURE_ACHIEVEMENTS:
+        return {
+            "statistics": statistics,
+            "achievements": None,
+            "recent_achievements": [],
+            "newly_unlocked": [],
+            "new_count": 0,
+            "new_points": 0,
+        }
+
+    result = achievements.list_achievements(
+        user_id,
+        category="all",
+        rarity="all",
+        status="unlocked",
+    )
+
+    unlocked = result["items"]
+    newly_unlocked = result["new_achievements"]
+
+    recent = sorted(
+        unlocked,
+        key=lambda item: (
+            item["unlocked_at"],
+            item["code"],
+        ),
+        reverse=True,
+    )[:5]
+
+    return {
+        "statistics": statistics,
+        "achievements": result["statistics"],
+        "recent_achievements": recent,
+        "newly_unlocked": newly_unlocked,
+        "new_count": len(newly_unlocked),
+        "new_points": sum(
+            item["points"]
+            for item in newly_unlocked
+        ),
     }
 
 
@@ -236,9 +337,21 @@ def update_notifications():
     enabled = require_boolean(data["enabled"])
     user_id = current_user_id()
 
-    auth.set_notifications(user_id, enabled)
+    auth.set_notifications(
+        user_id,
+        enabled,
+    )
 
     user = auth.get_user(user_id)
+
+    if user is None:
+        raise APIError(
+            "USER_NOT_FOUND",
+            "Игрок не найден.",
+            404,
+        )
+
+    auth.require_not_blocked(user)
 
     return api_response({
         "notifications_enabled": user[
@@ -272,35 +385,11 @@ def get_usage():
 def get_statistics():
     validate_query_fields()
 
-    user_id = current_user_id()
-
-    if config.FEATURE_ACHIEVEMENTS:
-        result = achievements.get_player_statistics(
-            user_id,
-        )
-
-        return api_response(result)
-
-    statistics = auth.get_user_statistics(user_id)
-
-    allowed = (
-        "stories",
-        "archived_stories",
-        "favorite_stories",
-        "deleted_stories",
-        "total_turns",
+    result = build_player_statistics(
+        current_user(),
     )
 
-    return api_response({
-        "statistics": {
-            key: statistics[key]
-            for key in allowed
-            if key in statistics
-        },
-        "achievements": None,
-        "recent_achievements": [],
-        "newly_unlocked": [],
-    })
+    return api_response(result)
 
 
 @account_api.get("/achievements")
@@ -312,8 +401,8 @@ def get_achievement_list():
         "status",
     })
 
-    category = request.args.get("category")
-    rarity = request.args.get("rarity")
+    category = request.args.get("category", "all")
+    rarity = request.args.get("rarity", "all")
     status = request.args.get("status", "all")
 
     result = achievements.list_achievements(
@@ -323,7 +412,9 @@ def get_achievement_list():
         status=status,
     )
 
-    return api_response(result)
+    return api_response(
+        build_achievement_response(result)
+    )
 
 
 @account_api.post("/achievements/check")
@@ -340,7 +431,9 @@ def check_player_achievements():
         current_user_id(),
     )
 
-    return api_response(result)
+    return api_response(
+        build_achievement_check_response(result)
+    )
 
 
 def register_account_routes(app):
@@ -361,5 +454,6 @@ def get_account_api_info():
         "usage": True,
         "statistics": True,
         "achievements": True,
+        "achievement_response_adapter": True,
         "client_identity_allowed": False,
     }
