@@ -1,0 +1,187 @@
+name: RPG 4.0 — AI Timeline Integration Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "timeline_changes.py"
+      - "timeline_ai_test.py"
+      - "game_clock.py"
+      - "quests.py"
+      - "events.py"
+      - "world_scene.py"
+      - "world_changes.py"
+      - "game.py"
+      - "snapshots.py"
+      - "regeneration.py"
+      - "gemini.py"
+      - "scene.py"
+      - "memory.py"
+      - "database.py"
+      - "config.py"
+      - "requirements.txt"
+      - ".github/workflows/timeline-ai-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ai-timeline:
+    name: AI Quests Events and Regeneration Tests
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            game_clock.py \
+            quests.py \
+            events.py \
+            timeline_changes.py \
+            world_scene.py \
+            world_changes.py \
+            timeline_ai_test.py \
+            game.py \
+            gemini.py \
+            snapshots.py \
+            regeneration.py
+
+      - name: Check extended world schema
+        run: |
+          python - <<'PY'
+          import timeline_changes
+          import world_changes
+          import world_scene
+
+          schema = world_scene.get_world_schema()
+
+          assert len(schema["required"]) == 10
+
+          changes = schema["properties"]["world_changes"]
+
+          assert changes["maxItems"] == 8
+
+          operations = changes["items"]["properties"]["type"]["enum"]
+
+          assert len(operations) == 8
+
+          required = {
+              "add_npc",
+              "add_item",
+              "change_trust",
+              "add_quest",
+              "quest_progress",
+              "complete_quest",
+              "fail_quest",
+              "schedule_event",
+          }
+
+          assert set(operations) == required
+
+          assert len(
+              timeline_changes.TIMELINE_OPERATIONS
+          ) == 5
+
+          assert world_changes.MAX_WORLD_CHANGES == 8
+
+          print("Extended world schema: OK")
+          print("World operations:", len(operations))
+          print("Timeline operations: 5")
+          PY
+
+      - name: Run calendar quests and events tests
+        run: python timeline_test.py
+
+      - name: Run existing AI and memory tests
+        run: python ai_test.py
+
+      - name: Run existing full game cycle tests
+        run: python game_test.py
+
+      - name: Run existing AI world integration tests
+        run: python world_ai_test.py
+
+      - name: Run new AI timeline integration tests
+        run: python timeline_ai_test.py
+
+      - name: Integration check completed
+        run: |
+          echo "Calendar integration: OK"
+          echo "AI quest creation: OK"
+          echo "AI quest progress: OK"
+          echo "AI quest completion: OK"
+          echo "AI quest failure: OK"
+          echo "Scheduled events: OK"
+          echo "Regeneration rollback: OK"
+          echo "Existing game regression tests: OK"
+          echo "RPG 4.0 AI timeline integration passed."
