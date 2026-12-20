@@ -1,0 +1,243 @@
+name: RPG 4.0 — Timeline Effects Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - timeline_effects.py
+      - timeline_effects_test.py
+      - calendar_engine.py
+      - calendar_engine_test.py
+      - game_clock.py
+      - events.py
+      - quests.py
+      - timeline_changes.py
+      - timeline_ai_test.py
+      - world_changes.py
+      - world_scene.py
+      - extended_changes.py
+      - extended_ai_test.py
+      - game.py
+      - snapshots.py
+      - regeneration.py
+      - memory.py
+      - database.py
+      - stories.py
+      - config.py
+      - requirements.txt
+      - .github/workflows/timeline-effects-check.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  timeline-effects:
+    name: Automatic Events Quest Expiration and Rollback Tests
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_GAME_TIME: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            timeline_effects.py \
+            timeline_effects_test.py \
+            calendar_engine.py \
+            calendar_engine_test.py \
+            game_clock.py \
+            events.py \
+            quests.py \
+            timeline_changes.py \
+            world_changes.py \
+            world_scene.py \
+            game.py \
+            snapshots.py \
+            regeneration.py \
+            memory.py \
+            database.py \
+            stories.py
+
+      - name: Check timeline effects imports
+        run: |
+          python - <<'PY'
+          import calendar_engine
+          import timeline_effects
+
+          info = timeline_effects.get_timeline_effects_info()
+
+          assert info["version"] == 1
+          assert info["automatic_events"] is True
+          assert info["automatic_quest_expiration"] is True
+          assert info["chronological_processing"] is True
+          assert info["regeneration_rollback"] is True
+          assert info["real_time_processing"] is False
+          assert info["max_effects"] >= 65
+          assert info["max_context_effects"] == 12
+
+          print("Timeline effects imports: OK")
+          print("Automatic events: enabled")
+          print("Automatic quest expiration: enabled")
+          print("Regeneration rollback: enabled")
+          PY
+
+      - name: Check consequence summary
+        run: |
+          python - <<'PY'
+          import timeline_effects
+
+          sample = [
+              {"type": "event_occurred"},
+              {"type": "event_occurred"},
+              {"type": "quest_expired"},
+          ]
+
+          summary = timeline_effects.build_effect_summary(sample)
+
+          assert summary["total"] == 3
+          assert summary["occurred_events"] == 2
+          assert summary["expired_quests"] == 1
+          assert summary["has_consequences"] is True
+
+          print("Consequence summary: OK")
+          PY
+
+      - name: Check chronological effect ordering
+        run: |
+          python - <<'PY'
+          import timeline_effects
+
+          items = [
+              {
+                  "type": "event_occurred",
+                  "title": "Third event",
+                  "status": "completed",
+                  "scheduled_game_minutes": 90,
+              },
+              {
+                  "type": "quest_expired",
+                  "title": "First quest",
+                  "status": "failed",
+                  "deadline_game_minutes": 30,
+              },
+              {
+                  "type": "event_occurred",
+                  "title": "Second event",
+                  "status": "completed",
+                  "scheduled_game_minutes": 60,
+              },
+          ]
+
+          context = timeline_effects.build_effect_context(items)
+
+          times = [
+              effect["game_minutes"]
+              for effect in context["effects"]
+          ]
+
+          assert times == [30, 60, 90]
+          assert context["total"] == 3
+          assert context["included"] == 3
+          assert context["omitted"] == 0
+
+          print("Chronological consequence processing: OK")
+          PY
+
+      - name: Run calendar engine tests
+        run: python calendar_engine_test.py
+
+      - name: Run original timeline and quest tests
+        run: python timeline_test.py
+
+      - name: Run automatic timeline effects tests
+        run: python timeline_effects_test.py
+
+      - name: Run existing game cycle tests
+        run: python game_test.py
+
+      - name: Run existing AI timeline integration tests
+        run: python timeline_ai_test.py
+
+      - name: Run extended AI integration tests
+        run: python extended_ai_test.py
+
+      - name: Timeline effects verification completed
+        run: |
+          echo "Automatic event processing: OK"
+          echo "Automatic quest expiration: OK"
+          echo "Chronological consequences: OK"
+          echo "Event regeneration rollback: OK"
+          echo "Quest regeneration rollback: OK"
+          echo "Transaction rollback: OK"
+          echo "Story isolation: OK"
+          echo "Calendar compatibility: OK"
+          echo "Timeline effects verification completed successfully."
