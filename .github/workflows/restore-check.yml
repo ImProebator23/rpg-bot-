@@ -1,0 +1,224 @@
+name: RPG 4.0 — Savepoint Restore and Recovery Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - restore_storage.py
+      - savepoint_restore.py
+      - restore_test.py
+      - restore_recovery_test.py
+      - savepoints.py
+      - savepoints_test.py
+      - game.py
+      - game_calendar_test.py
+      - game_timeline.py
+      - timeline_effects.py
+      - calendar_engine.py
+      - game_clock.py
+      - snapshots.py
+      - regeneration.py
+      - stories.py
+      - characters.py
+      - relationships.py
+      - inventory.py
+      - quests.py
+      - events.py
+      - world_changes.py
+      - world_scene.py
+      - memory.py
+      - turns.py
+      - usage.py
+      - auth.py
+      - config.py
+      - database.py
+      - requirements.txt
+      - .github/workflows/restore-check.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    name: Savepoint Loading Full World Recovery and Rollback
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            restore_storage.py \
+            savepoint_restore.py \
+            restore_test.py \
+            restore_recovery_test.py \
+            savepoints.py \
+            savepoints_test.py \
+            game.py \
+            game_calendar_test.py \
+            game_timeline.py \
+            timeline_effects.py \
+            snapshots.py \
+            regeneration.py \
+            stories.py \
+            database.py
+
+      - name: Check restore modules
+        run: |
+          python - <<'PY'
+          import savepoints
+          import restore_storage
+          import savepoint_restore
+
+          storage = restore_storage.get_restore_storage_info()
+
+          info = savepoint_restore.get_restore_info()
+
+          assert info["version"] == 1
+          assert info["restore_enabled"] is True
+          assert info["preview_enabled"] is True
+          assert info["automatic_backup"] is True
+          assert info["undo_last_restore"] is True
+          assert info["confirmation_required"] is True
+          assert info["revision_required"] is True
+
+          assert storage["transaction_required"] is True
+          assert storage["automatic_recovery_copy"] is True
+
+          assert len(info["restore_tables"]) == 7
+
+          assert set(info["restore_tables"]) == set(
+              savepoints.SNAPSHOT_TABLES
+          )
+
+          assert set(restore_storage.DELETE_ORDER) == set(
+              restore_storage.INSERT_ORDER
+          )
+
+          print("Restore modules: OK")
+          print("Restore tables:", info["restore_tables"])
+          PY
+
+      - name: Check restore operation order
+        run: |
+          python - <<'PY'
+          import restore_storage
+
+          deleted = restore_storage.DELETE_ORDER
+          inserted = restore_storage.INSERT_ORDER
+
+          assert deleted.index("relationships") < deleted.index("characters")
+
+          assert inserted.index("characters") < inserted.index("relationships")
+
+          assert len(deleted) == len(set(deleted))
+          assert len(inserted) == len(set(inserted))
+
+          print("Relationship dependency order: OK")
+          PY
+
+      - name: Run original manual savepoint tests
+        run: python savepoints_test.py
+
+      - name: Run full savepoint restore tests
+        run: python restore_test.py
+
+      - name: Run automatic recovery tests
+        run: python restore_recovery_test.py
+
+      - name: Run full game calendar tests
+        run: python game_calendar_test.py
+
+      - name: Run existing game cycle tests
+        run: python game_test.py
+
+      - name: Run game timeline integration tests
+        run: python game_timeline_test.py
+
+      - name: Run extended AI integration tests
+        run: python extended_ai_test.py
+
+      - name: Restore verification completed
+        run: |
+          echo "Manual savepoint loading: OK"
+          echo "Automatic recovery copy: OK"
+          echo "Full world restoration: OK"
+          echo "Character restoration: OK"
+          echo "Relationship restoration: OK"
+          echo "Inventory restoration: OK"
+          echo "Calendar restoration: OK"
+          echo "Quest and event restoration: OK"
+          echo "Message history restoration: OK"
+          echo "Regeneration after restore: OK"
+          echo "Transaction rollback: OK"
+          echo "Savepoint restore verification completed."
