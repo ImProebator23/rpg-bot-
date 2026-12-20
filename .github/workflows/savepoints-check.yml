@@ -1,0 +1,187 @@
+name: RPG 4.0 — Manual Savepoints Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - savepoints.py
+      - savepoints_test.py
+      - game.py
+      - game_calendar_test.py
+      - game_timeline.py
+      - timeline_effects.py
+      - calendar_engine.py
+      - game_clock.py
+      - events.py
+      - quests.py
+      - characters.py
+      - relationships.py
+      - inventory.py
+      - world_changes.py
+      - world_scene.py
+      - snapshots.py
+      - regeneration.py
+      - stories.py
+      - memory.py
+      - turns.py
+      - usage.py
+      - auth.py
+      - database.py
+      - config.py
+      - requirements.txt
+      - .github/workflows/savepoints-check.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  savepoints:
+    name: Manual Savepoints Storage and Ownership Tests
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            savepoints.py \
+            savepoints_test.py \
+            game.py \
+            game_calendar_test.py \
+            game_timeline.py \
+            timeline_effects.py \
+            calendar_engine.py \
+            stories.py \
+            snapshots.py \
+            regeneration.py \
+            database.py \
+            auth.py
+
+      - name: Check savepoint module
+        run: |
+          python - <<'PY'
+          import savepoints
+          import config
+
+          info = savepoints.get_savepoint_info()
+
+          assert info["version"] == 1
+          assert info["manual_savepoints"] is True
+          assert info["calendar_support"] is True
+          assert info["ownership_validation"] is True
+          assert info["restore_enabled"] is False
+
+          assert len(info["snapshot_tables"]) == 7
+          assert info["maximum_snapshot_bytes"] == 2097152
+
+          assert config.FEATURE_SAVEPOINTS is True
+
+          assert callable(savepoints.create_savepoint)
+          assert callable(savepoints.list_savepoints)
+          assert callable(savepoints.get_savepoint)
+          assert callable(savepoints.rename_savepoint)
+          assert callable(savepoints.delete_savepoint)
+
+          print("Manual savepoint module: OK")
+          print("Snapshot version:", info["version"])
+          print("Snapshot tables:", info["snapshot_tables"])
+          PY
+
+      - name: Run game calendar tests
+        run: python game_calendar_test.py
+
+      - name: Run manual savepoint tests
+        run: python savepoints_test.py
+
+      - name: Run existing game cycle tests
+        run: python game_test.py
+
+      - name: Run game timeline integration tests
+        run: python game_timeline_test.py
+
+      - name: Run extended AI integration tests
+        run: python extended_ai_test.py
+
+      - name: Manual savepoint verification completed
+        run: |
+          echo "Manual savepoints: OK"
+          echo "Snapshot storage: OK"
+          echo "Calendar persistence: OK"
+          echo "Character persistence: OK"
+          echo "Relationship persistence: OK"
+          echo "Inventory persistence: OK"
+          echo "Quest and event persistence: OK"
+          echo "Memory persistence: OK"
+          echo "Ownership validation: OK"
+          echo "Transaction rollback: OK"
+          echo "Manual savepoint verification completed."
