@@ -1,0 +1,227 @@
+name: RPG 4.0 — Player Achievements Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - achievement_catalog.py
+      - achievements.py
+      - achievement_catalog_test.py
+      - achievements_test.py
+      - branch_storage.py
+      - story_branches.py
+      - branches_test.py
+      - branches_integration_test.py
+      - savepoints.py
+      - savepoints_test.py
+      - restore_storage.py
+      - savepoint_restore.py
+      - restore_test.py
+      - restore_recovery_test.py
+      - game.py
+      - game_calendar_test.py
+      - game_timeline.py
+      - stories.py
+      - characters.py
+      - relationships.py
+      - inventory.py
+      - quests.py
+      - events.py
+      - database.py
+      - auth.py
+      - config.py
+      - requirements.txt
+      - .github/workflows/achievements-check.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  achievements:
+    name: Player Achievements Progress Rewards and Persistence
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            achievement_catalog.py \
+            achievements.py \
+            achievement_catalog_test.py \
+            achievements_test.py \
+            branch_storage.py \
+            story_branches.py \
+            branches_test.py \
+            branches_integration_test.py \
+            savepoints.py \
+            restore_storage.py \
+            savepoint_restore.py \
+            game.py \
+            database.py
+
+      - name: Check achievement catalog
+        run: |
+          python - <<'PY'
+          import achievement_catalog as catalog
+          import achievements
+          import config
+
+          assert config.FEATURE_ACHIEVEMENTS
+          assert catalog.validate_catalog()
+
+          info = achievements.get_achievement_info()
+
+          assert info["version"] == 1
+          assert info["enabled"] is True
+          assert info["total"] == 40
+          assert info["secret"] == 4
+          assert info["rarity_levels"] == 5
+          assert info["categories"] == 9
+
+          assert info["account_wide"]
+          assert info["progress_enabled"]
+          assert info["duplicate_protection"]
+          assert info["persistent_unlocks"]
+          assert info["server_side_validation"]
+
+          assert not info["uses_ai_generation"]
+
+          assert len(catalog.ACHIEVEMENT_INDEX) == 40
+
+          print("Achievement catalog: OK")
+          print("Total achievements:", info["total"])
+          print("Secret achievements:", info["secret"])
+          print("Rarity levels:", info["rarity_levels"])
+          print("Categories:", info["categories"])
+          print("Maximum points:", info["maximum_points"])
+          PY
+
+      - name: Check achievement public functions
+        run: |
+          python - <<'PY'
+          import achievements
+
+          assert callable(achievements.check_achievements)
+          assert callable(achievements.list_achievements)
+          assert callable(achievements.get_achievement_statistics)
+          assert callable(achievements.get_recent_achievements)
+          assert callable(achievements.calculate_progress)
+          assert callable(achievements.load_achievement_metrics)
+
+          print("Achievement functions: OK")
+          PY
+
+      - name: Run achievement catalog tests
+        run: python achievement_catalog_test.py
+
+      - name: Run player achievement database tests
+        run: python achievements_test.py
+
+      - name: Regression - alternative story branches
+        run: python branches_test.py
+
+      - name: Regression - independent branch gameplay
+        run: python branches_integration_test.py
+
+      - name: Regression - manual savepoints
+        run: python savepoints_test.py
+
+      - name: Regression - savepoint restoration
+        run: python restore_test.py
+
+      - name: Regression - automatic recovery
+        run: python restore_recovery_test.py
+
+      - name: Regression - full game calendar
+        run: python game_calendar_test.py
+
+      - name: Regression - original game cycle
+        run: python game_test.py
+
+      - name: Achievement verification completed
+        run: |
+          echo "Achievement catalog: OK"
+          echo "Achievement progress: OK"
+          echo "Secret achievements: OK"
+          echo "Achievement points: OK"
+          echo "Account-wide rewards: OK"
+          echo "Duplicate protection: OK"
+          echo "Concurrent award protection: OK"
+          echo "Persistent unlocks: OK"
+          echo "Story branch compatibility: OK"
+          echo "Savepoint compatibility: OK"
+          echo "Transaction rollback: OK"
+          echo "Player achievements verification completed."
