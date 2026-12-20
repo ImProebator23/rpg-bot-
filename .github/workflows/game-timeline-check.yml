@@ -1,0 +1,184 @@
+name: RPG 4.0 — Game Timeline Integration Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - game_timeline.py
+      - game_timeline_test.py
+      - timeline_effects.py
+      - timeline_effects_test.py
+      - calendar_engine.py
+      - calendar_engine_test.py
+      - game_clock.py
+      - quests.py
+      - events.py
+      - timeline_changes.py
+      - world_changes.py
+      - world_scene.py
+      - extended_changes.py
+      - game.py
+      - game_test.py
+      - snapshots.py
+      - regeneration.py
+      - memory.py
+      - stories.py
+      - gemini.py
+      - config.py
+      - database.py
+      - requirements.txt
+      - .github/workflows/game-timeline-check.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  game-timeline:
+    name: Game Timeline Calendar Consequences and Regeneration
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_GAME_TIME: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            game_timeline.py \
+            game_timeline_test.py \
+            calendar_engine.py \
+            timeline_effects.py \
+            game_clock.py \
+            timeline_changes.py \
+            events.py \
+            quests.py \
+            world_changes.py \
+            world_scene.py \
+            snapshots.py \
+            regeneration.py \
+            game.py \
+            memory.py \
+            stories.py
+
+      - name: Check game timeline imports
+        run: |
+          python - <<'PY'
+          import game_timeline
+          import calendar_engine
+          import timeline_effects
+          import world_changes
+
+          info = game_timeline.get_game_timeline_info()
+
+          assert info["version"] == 1
+          assert info["calendar_integration"] is True
+          assert info["automatic_events"] is True
+          assert info["automatic_quest_expiration"] is True
+          assert info["world_changes"] is True
+          assert info["regeneration_rollback"] is True
+          assert info["legacy_scene_support"] is True
+          assert info["offline_time_progression"] is False
+
+          assert len(world_changes.get_supported_operations()) == 20
+
+          print("Game timeline imports: OK")
+          PY
+
+      - name: Run calendar engine tests
+        run: python calendar_engine_test.py
+
+      - name: Run automatic consequence tests
+        run: python timeline_effects_test.py
+
+      - name: Run game timeline integration tests
+        run: python game_timeline_test.py
+
+      - name: Run existing game cycle tests
+        run: python game_test.py
+
+      - name: Run existing AI world tests
+        run: python world_ai_test.py
+
+      - name: Run existing AI timeline tests
+        run: python timeline_ai_test.py
+
+      - name: Run extended relationships and inventory tests
+        run: python extended_changes_test.py
+
+      - name: Run extended AI integration tests
+        run: python extended_ai_test.py
+
+      - name: Game timeline verification completed
+        run: |
+          echo "Game timeline integration: OK"
+          echo "Calendar synchronization: OK"
+          echo "Automatic consequences: OK"
+          echo "Regeneration rollback: OK"
+          echo "Legacy compatibility: OK"
+          echo "All timeline checks completed."
