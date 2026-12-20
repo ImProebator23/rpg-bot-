@@ -1,0 +1,228 @@
+name: RPG 4.0 — Alternative Story Branches Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - branch_storage.py
+      - story_branches.py
+      - branches_test.py
+      - branches_integration_test.py
+      - savepoints.py
+      - savepoints_test.py
+      - restore_storage.py
+      - savepoint_restore.py
+      - restore_test.py
+      - restore_recovery_test.py
+      - game.py
+      - game_calendar_test.py
+      - game_timeline.py
+      - timeline_effects.py
+      - snapshots.py
+      - regeneration.py
+      - stories.py
+      - characters.py
+      - relationships.py
+      - inventory.py
+      - quests.py
+      - events.py
+      - world_changes.py
+      - world_scene.py
+      - memory.py
+      - turns.py
+      - usage.py
+      - auth.py
+      - config.py
+      - database.py
+      - requirements.txt
+      - .github/workflows/branches-check.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  branches:
+    name: Story Branches Independent Worlds and Concurrency
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            branch_storage.py \
+            story_branches.py \
+            branches_test.py \
+            branches_integration_test.py \
+            savepoints.py \
+            savepoints_test.py \
+            restore_storage.py \
+            savepoint_restore.py \
+            restore_test.py \
+            restore_recovery_test.py \
+            game.py \
+            game_timeline.py \
+            snapshots.py \
+            regeneration.py \
+            stories.py \
+            database.py
+
+      - name: Check branch modules
+        run: |
+          python - <<'PY'
+          import branch_storage
+          import story_branches
+          import savepoints
+          import restore_storage
+
+          info = story_branches.get_branch_info()
+
+          storage = branch_storage.get_branch_storage_info()
+
+          assert info["version"] == 1
+          assert info["enabled"] is True
+
+          assert info["from_current_story"] is True
+          assert info["from_manual_savepoint"] is True
+
+          assert info["independent_progress"] is True
+          assert info["nested_branches"] is True
+          assert info["preserve_original"] is True
+
+          assert storage["independent_identifiers"] is True
+          assert storage["copy_undo_journals"] is False
+
+          tables = set(branch_storage.UUID_TABLES)
+
+          tables.update(branch_storage.IDENTITY_TABLES)
+
+          assert tables == set(savepoints.SNAPSHOT_TABLES)
+          assert tables == set(restore_storage.INSERT_ORDER)
+          assert len(tables) == 7
+
+          print("Story branch modules: OK")
+          print("Independent tables:", len(tables))
+          PY
+
+      - name: Check branch public functions
+        run: |
+          python - <<'PY'
+          import story_branches
+
+          assert callable(story_branches.preview_branch)
+          assert callable(story_branches.create_branch)
+          assert callable(story_branches.list_branches)
+          assert callable(story_branches.get_branch_family)
+
+          print("Story branch functions: OK")
+          PY
+
+      - name: Run manual savepoint tests
+        run: python savepoints_test.py
+
+      - name: Run savepoint restore tests
+        run: python restore_test.py
+
+      - name: Run automatic recovery tests
+        run: python restore_recovery_test.py
+
+      - name: Run story branch creation tests
+        run: python branches_test.py
+
+      - name: Run independent branch integration tests
+        run: python branches_integration_test.py
+
+      - name: Run full game calendar tests
+        run: python game_calendar_test.py
+
+      - name: Run original game cycle tests
+        run: python game_test.py
+
+      - name: Run extended AI integration tests
+        run: python extended_ai_test.py
+
+      - name: Branch verification completed
+        run: |
+          echo "Alternative story branches: OK"
+          echo "Independent world identifiers: OK"
+          echo "Independent characters: OK"
+          echo "Independent relationships: OK"
+          echo "Independent inventory: OK"
+          echo "Independent quests and events: OK"
+          echo "Independent calendar: OK"
+          echo "Manual savepoint compatibility: OK"
+          echo "Nested branches: OK"
+          echo "Concurrent story limit: OK"
+          echo "Transaction rollback: OK"
+          echo "Branch verification completed."
