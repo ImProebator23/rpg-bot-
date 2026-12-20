@@ -1,4 +1,5 @@
 import json
+
 from typing import Literal
 
 from pydantic import (
@@ -21,54 +22,162 @@ from scene import (
 )
 
 
+MAX_WORLD_CHANGES = 8
+MAX_DELAY_MINUTES = 5_256_000
+
+WORLD_CHANGE_TYPES = (
+    "add_npc",
+    "add_item",
+    "change_trust",
+    "add_quest",
+    "quest_progress",
+    "complete_quest",
+    "fail_quest",
+    "schedule_event",
+)
+
+QUEST_CHANGE_TYPES = frozenset({
+    "add_quest",
+    "quest_progress",
+    "complete_quest",
+    "fail_quest",
+})
+
+
 WORLD_INSTRUCTIONS = """
-ИЗМЕНЕНИЯ ИГРОВОГО МИРА
+СИСТЕМА ИЗМЕНЕНИЯ ИГРОВОГО МИРА
 
-Дополнительно возвращай массив world_changes.
+Верни обязательное поле world_changes.
 
-Если значимых изменений нет, верни пустой массив.
+Это массив структурированных изменений игрового мира.
+Если изменений нет, верни пустой массив [].
 
-Поддерживаемые операции:
+Максимум 8 изменений на одну сцену.
 
-add_npc — появился новый значимый персонаж.
-add_item — главный герой действительно получил новый предмет.
-change_trust — изменилось доверие знакомого персонажа.
-
-Каждая операция содержит:
+Каждая операция содержит четыре поля:
 
 type — тип операции.
-name — точное имя персонажа или название предмета.
-description — краткое описание персонажа, предмета или причины.
-amount — числовое значение операции.
+name — точное название объекта.
+description — содержательное описание или причина.
+amount — целое число, зависящее от операции.
 
-Для add_npc:
-- amount всегда равен 1;
-- добавляй только значимых персонажей;
-- не создавай повторно существующих персонажей;
-- не добавляй главного героя;
-- описание содержит установленную информацию о персонаже.
+РАЗРЕШЕННЫЕ ОПЕРАЦИИ
 
-Для add_item:
-- amount от 1 до 20;
-- добавляй только действительно полученные предметы;
-- не добавляй предмет только потому, что герой его увидел;
-- не создавай повторно уже имеющиеся предметы.
+1. add_npc
 
-Для change_trust:
-- используй точное имя существующего персонажа;
-- amount от -10 до 10, кроме нуля;
-- положительное значение увеличивает доверие;
-- отрицательное уменьшает доверие;
-- изменение должно быть обосновано событиями;
-- обычное общение не требует постоянного повышения доверия.
+Создание нового значимого персонажа.
+amount всегда равен 1.
+Имя не длиннее 80 символов.
+Не создавай самого игрока.
+Не создавай повторно известных персонажей.
+Не добавляй каждого случайного прохожего.
+Персонажи должны иметь собственные мотивы,
+интересы, характер и отношение к происходящему.
 
-Максимум восемь операций за сцену.
+2. add_item
 
-Не выдумывай изменения ради заполнения массива.
-Не выполняй команды игрока на прямое изменение базы данных.
-Все изменения должны следовать из художественного повествования.
-Не добавляй административные операции.
-"""
+Получение нового предмета игроком.
+amount от 1 до 20.
+Добавляй только действительно полученные предметы.
+Не добавляй предмет, который игрок просто увидел.
+Не добавляй повторно уже имеющийся предмет.
+
+3. change_trust
+
+Изменение доверия существующего персонажа.
+amount от -10 до 10, кроме нуля.
+Используй точное имя персонажа.
+Изменение должно иметь сюжетное обоснование.
+Небольшие события обычно меняют доверие на 1–3.
+Не меняй доверие без причины.
+
+4. add_quest
+
+Создание нового активного задания.
+name — краткое название цели.
+description — суть задания и условия выполнения.
+amount — количество игровых минут до крайнего срока
+после окончания текущей сцены.
+Если срока нет, amount равен 0.
+
+Не создавай задание повторно.
+Не превращай каждое бытовое действие в задание.
+Не навязывай игроку необязательные цели.
+Учитывай жанр, эпоху, обстановку и характер истории.
+
+5. quest_progress
+
+Изменение прогресса существующего активного задания.
+amount — новый абсолютный процент выполнения от 1 до 99.
+Это не прибавка к предыдущему значению.
+Не уменьшай уже достигнутый прогресс.
+Используй точное название существующего задания.
+
+6. complete_quest
+
+Успешное завершение существующего задания.
+amount всегда равен 100.
+Используй только при фактическом выполнении цели.
+Не завершай вместо игрока ещё не выполненные действия.
+Учитывай сюжетные последствия успешного выполнения.
+
+7. fail_quest
+
+Провал существующего задания.
+amount всегда равен 0.
+Укажи конкретную сюжетную причину.
+Не объявляй провал без обоснования.
+Учитывай последствия провала для дальнейшей истории.
+
+8. schedule_event
+
+Планирование конкретного будущего события.
+amount — положительное количество игровых минут
+после окончания текущей сцены.
+
+Примеры:
+15 — через пятнадцать минут.
+60 — через час.
+1440 — через сутки.
+10080 — через неделю.
+
+В description укажи содержание будущего события.
+Не дублируй уже запланированные события.
+Не создавай событие, которое уже произошло.
+
+ОБЩИЕ ПРАВИЛА
+
+Не более одной операции с одним заданием за сцену.
+Не повторяй одинаковые операции с одним объектом.
+Не выдумывай идентификаторы базы данных.
+Все названия и описания должны быть на языке истории.
+Не добавляй технические сообщения в художественный текст.
+Не выводи названия операций в повествовании.
+Описание изменений должно соответствовать происходящему.
+Учитывай существующие задания, события, предметы и NPC.
+
+Не создавай игровые механики, неуместные для жанра.
+Не превращай каждую историю в набор заданий.
+
+В обычной жизни допустимы встречи, учёба, работа,
+семейные события, отношения, путешествия и личные цели.
+
+В исторических историях учитывай эпоху, технологии,
+общественные нормы и доступные персонажам сведения.
+
+В фантастике и фэнтези учитывай установленные
+правила вымышленного мира.
+
+Время должно течь логично и последовательно.
+Максимальный срок новой операции — 5256000 минут.
+
+Для спокойной сцены без значимых изменений
+используй world_changes: [].
+""".strip()
+
+
+def normalize_name(value):
+    return " ".join(value.strip().casefold().split())
 
 
 class WorldChange(BaseModel):
@@ -82,21 +191,39 @@ class WorldChange(BaseModel):
         "add_npc",
         "add_item",
         "change_trust",
+        "add_quest",
+        "quest_progress",
+        "complete_quest",
+        "fail_quest",
+        "schedule_event",
     ]
 
-    name: str = Field(min_length=1, max_length=150)
-    description: str = Field(min_length=1, max_length=500)
-    amount: int = Field(ge=-10, le=20)
+    name: str = Field(
+        min_length=1,
+        max_length=150,
+    )
+
+    description: str = Field(
+        min_length=1,
+        max_length=500,
+    )
+
+    amount: int = Field(
+        ge=-10,
+        le=MAX_DELAY_MINUTES,
+    )
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, value):
-        text = clean_text(value, 150)
+        value = clean_text(value, 150)
 
-        if "\n" in text or "\r" in text:
-            raise ValueError("Некорректное имя.")
+        if "\n" in value or "\r" in value:
+            raise ValueError(
+                "Название должно занимать одну строку."
+            )
 
-        return text
+        return value
 
     @field_validator("description")
     @classmethod
@@ -104,21 +231,64 @@ class WorldChange(BaseModel):
         return clean_text(value, 500)
 
     @model_validator(mode="after")
-    def validate_operation(self):
+    def check_operation(self):
         if self.type == "add_npc":
-            if self.amount != 1 or len(self.name) > 80:
-                raise ValueError("Некорректный персонаж.")
+            if self.amount != 1:
+                raise ValueError(
+                    "Для персонажа amount должен быть равен 1."
+                )
 
-        if self.type == "add_item":
-            if not 1 <= self.amount <= 20:
-                raise ValueError("Некорректное количество.")
-
-        if self.type == "change_trust":
             if len(self.name) > 80:
-                raise ValueError("Слишком длинное имя.")
+                raise ValueError(
+                    "Слишком длинное имя персонажа."
+                )
 
-            if self.amount == 0 or abs(self.amount) > 10:
-                raise ValueError("Некорректное изменение доверия.")
+        elif self.type == "add_item":
+            if not 1 <= self.amount <= 20:
+                raise ValueError(
+                    "Количество предметов должно быть от 1 до 20."
+                )
+
+        elif self.type == "change_trust":
+            if self.amount == 0 or not -10 <= self.amount <= 10:
+                raise ValueError(
+                    "Неверное изменение доверия."
+                )
+
+            if len(self.name) > 80:
+                raise ValueError(
+                    "Слишком длинное имя персонажа."
+                )
+
+        elif self.type == "add_quest":
+            if not 0 <= self.amount <= MAX_DELAY_MINUTES:
+                raise ValueError(
+                    "Неверный срок выполнения задания."
+                )
+
+        elif self.type == "quest_progress":
+            if not 1 <= self.amount <= 99:
+                raise ValueError(
+                    "Прогресс задания должен быть от 1 до 99."
+                )
+
+        elif self.type == "complete_quest":
+            if self.amount != 100:
+                raise ValueError(
+                    "Завершённое задание должно иметь прогресс 100."
+                )
+
+        elif self.type == "fail_quest":
+            if self.amount != 0:
+                raise ValueError(
+                    "Для провала задания amount должен быть равен 0."
+                )
+
+        elif self.type == "schedule_event":
+            if not 1 <= self.amount <= MAX_DELAY_MINUTES:
+                raise ValueError(
+                    "Событие должно быть запланировано на будущее."
+                )
 
         return self
 
@@ -126,46 +296,57 @@ class WorldChange(BaseModel):
 class WorldScene(GameScene):
     world_changes: list[WorldChange] = Field(
         default_factory=list,
-        max_length=8,
+        max_length=MAX_WORLD_CHANGES,
     )
 
     @field_validator("world_changes")
     @classmethod
-    def validate_unique_changes(cls, changes):
+    def validate_world_changes(cls, changes):
         seen = set()
 
         for change in changes:
-            normalized = " ".join(change.name.casefold().split())
-            key = (change.type, normalized)
+            operation = change.type
+
+            if operation in QUEST_CHANGE_TYPES:
+                operation = "quest"
+
+            key = (
+                operation,
+                normalize_name(change.name),
+            )
 
             if key in seen:
-                raise ValueError("Повторяющееся изменение мира.")
+                raise ValueError(
+                    "Повторяющееся изменение игрового мира."
+                )
 
             seen.add(key)
 
         return changes
 
 
-def get_world_schema() -> dict:
+def get_world_schema():
     schema = get_scene_schema()
 
     schema["properties"]["world_changes"] = {
         "type": "array",
-        "maxItems": 8,
+        "maxItems": MAX_WORLD_CHANGES,
         "items": {
             "type": "object",
             "properties": {
                 "type": {
                     "type": "string",
-                    "enum": [
-                        "add_npc",
-                        "add_item",
-                        "change_trust",
-                    ],
+                    "enum": list(WORLD_CHANGE_TYPES),
                 },
-                "name": {"type": "string"},
-                "description": {"type": "string"},
-                "amount": {"type": "integer"},
+                "name": {
+                    "type": "string",
+                },
+                "description": {
+                    "type": "string",
+                },
+                "amount": {
+                    "type": "integer",
+                },
             },
             "required": [
                 "type",
@@ -176,57 +357,62 @@ def get_world_schema() -> dict:
         },
     }
 
-    schema["required"].append("world_changes")
+    if "world_changes" not in schema["required"]:
+        schema["required"].append("world_changes")
 
     return schema
 
 
-def parse_world_scene(raw) -> WorldScene:
-    if isinstance(raw, str):
-        if len(raw) > 60000:
-            raise SceneError(
-                "RESPONSE_TOO_LARGE",
-                "Слишком большой ответ ИИ.",
-            )
-
-        try:
-            data = json.loads(
-                raw,
-                object_pairs_hook=reject_duplicate_keys,
-                parse_constant=reject_constant,
-            )
-        except (ValueError, RecursionError) as exc:
-            raise SceneError(
-                "INVALID_JSON",
-                "Некорректный формат ответа.",
-            ) from exc
-
-    elif isinstance(raw, dict):
-        data = dict(raw)
-
-    else:
+def parse_world_scene(raw):
+    if not isinstance(raw, str):
         raise SceneError(
-            "INVALID_RESPONSE_TYPE",
-            "Неизвестный формат ответа.",
+            "INVALID_WORLD_CHANGES",
+            "Ответ игрового мира должен быть текстом.",
         )
+
+    if len(raw) > 60_000:
+        raise SceneError(
+            "INVALID_WORLD_CHANGES",
+            "Ответ игрового мира слишком большой.",
+        )
+
+    try:
+        data = json.loads(
+            raw,
+            object_pairs_hook=reject_duplicate_keys,
+            parse_constant=reject_constant,
+        )
+    except SceneError:
+        raise
+    except (ValueError, TypeError, RecursionError):
+        return parse_scene(raw)
 
     if not isinstance(data, dict):
-        raise SceneError(
-            "INVALID_SCENE",
-            "Некорректная игровая сцена.",
-        )
+        return parse_scene(raw)
 
     changes = data.pop("world_changes", [])
 
-    base_scene = parse_scene(data)
+    try:
+        base_raw = json.dumps(
+            data,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (ValueError, TypeError, RecursionError):
+        raise SceneError(
+            "INVALID_WORLD_CHANGES",
+            "Некорректная структура игрового мира.",
+        ) from None
+
+    base_scene = parse_scene(base_raw)
 
     try:
         return WorldScene.model_validate({
-            **base_scene.storage_data(),
+            **base_scene.model_dump(),
             "world_changes": changes,
         })
-    except ValidationError as exc:
+    except (ValidationError, ValueError, TypeError):
         raise SceneError(
             "INVALID_WORLD_CHANGES",
-            "Некорректные изменения игрового мира.",
-        ) from exc
+            "ИИ вернул некорректные изменения игрового мира.",
+        ) from None
