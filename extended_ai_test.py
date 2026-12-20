@@ -570,3 +570,266 @@ class ExtendedGameTests(unittest.TestCase):
 
         self.assertFalse(
             self.get_item("Меч")["is_equipped"]
+        )
+
+    def test_11_unequip(self):
+        self.add_item(
+            "Меч",
+            durability=100,
+            category="weapon",
+            is_equipped=True,
+        )
+
+        self.start([
+            operation("unequip_item", "Меч", 1),
+        ])
+
+        self.assertFalse(
+            self.get_item("Меч")["is_equipped"]
+        )
+
+    def test_12_broken_equipment_restoration(self):
+        self.add_item(
+            "Меч",
+            durability=10,
+            category="weapon",
+            is_equipped=True,
+        )
+
+        original = self.get_item("Меч")
+
+        self.start([
+            operation("damage_item", "Меч", 20),
+        ])
+
+        item = self.get_item("Меч")
+
+        self.assertEqual(item["durability"], 0)
+        self.assertFalse(item["is_equipped"])
+
+        self.regenerate([], 1)
+
+        self.assertEqual(
+            self.get_item("Меч"),
+            original,
+        )
+
+    def test_13_insufficient_money(self):
+        self.add_item(
+            "Рубли",
+            quantity=100,
+            category="money",
+        )
+
+        self.start([
+            operation("consume_item", "Рубли", 500),
+        ])
+
+        self.assertEqual(
+            self.get_item("Рубли")["quantity"],
+            100,
+        )
+
+    def test_14_combined_world_changes(self):
+        self.add_item(
+            "Рубли",
+            quantity=500,
+            category="money",
+        )
+
+        original_relation = self.get_relationship()
+
+        self.start([
+            operation("consume_item", "Рубли", 150),
+            operation("add_item", "Билет", 2),
+            operation("change_trust", "Алиса", 3),
+            operation("change_sympathy", "Алиса", 4),
+            operation("add_quest", "Встретиться у театра", 120),
+            operation("schedule_event", "Начало спектакля", 90),
+        ])
+
+        self.assertEqual(
+            self.get_item("Рубли")["quantity"],
+            350,
+        )
+
+        self.assertEqual(
+            self.get_item("Билет")["quantity"],
+            2,
+        )
+
+        self.assertEqual(
+            self.get_relationship()["sympathy"],
+            4,
+        )
+
+        self.regenerate([], 1)
+
+        self.assertEqual(
+            self.get_item("Рубли")["quantity"],
+            500,
+        )
+
+        self.assertIsNone(self.get_item("Билет"))
+
+        self.assertEqual(
+            self.get_relationship(),
+            original_relation,
+        )
+
+        with db() as conn:
+            result = conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM rpg_quests
+                     WHERE story_id = %s) AS quests,
+                    (SELECT COUNT(*) FROM rpg_events
+                     WHERE story_id = %s) AS events
+                """,
+                (self.story_id, self.story_id),
+            ).fetchone()
+
+        self.assertEqual(result["quests"], 0)
+        self.assertEqual(result["events"], 0)
+
+    def test_15_multiple_regenerations(self):
+        self.add_item("Вода", 10)
+
+        self.start([
+            operation("consume_item", "Вода", 3),
+        ])
+
+        self.regenerate([
+            operation("consume_item", "Вода", 5),
+        ], 1)
+
+        self.assertEqual(
+            self.get_item("Вода")["quantity"],
+            5,
+        )
+
+        self.regenerate([
+            operation("consume_item", "Вода", 1),
+        ], 2)
+
+        self.assertEqual(
+            self.get_item("Вода")["quantity"],
+            9,
+        )
+
+    def test_16_previous_turn_preserved(self):
+        self.add_item("Вода", 10)
+
+        self.start([
+            operation("consume_item", "Вода", 2),
+        ])
+
+        self.continue_turn([
+            operation("consume_item", "Вода", 3),
+        ], 1)
+
+        self.assertEqual(
+            self.get_item("Вода")["quantity"],
+            5,
+        )
+
+        self.regenerate([], 2)
+
+        self.assertEqual(
+            self.get_item("Вода")["quantity"],
+            8,
+        )
+
+    def test_17_failed_regeneration(self):
+        self.add_item("Вода", 10)
+
+        self.start([
+            operation("consume_item", "Вода", 2),
+        ])
+
+        with patch.object(
+            extended_changes,
+            "apply_extended_change",
+            side_effect=RuntimeError("Simulated failure"),
+        ):
+            with self.assertRaises(stories.StoryError):
+                self.regenerate([
+                    operation("consume_item", "Вода", 5),
+                ], 1)
+
+        self.assertEqual(
+            self.get_item("Вода")["quantity"],
+            8,
+        )
+
+        story = stories.get_story(
+            self.user_id,
+            self.story_id,
+        )
+
+        self.assertEqual(story["revision"], 1)
+
+    def test_18_unknown_character(self):
+        self.start([
+            operation(
+                "change_affection",
+                "Неизвестный персонаж",
+                5,
+            ),
+        ])
+
+        self.assertEqual(
+            self.get_relationship()["affection"],
+            0,
+        )
+
+    def test_19_unknown_item(self):
+        self.start([
+            operation("consume_item", "Несуществующий предмет", 1),
+        ])
+
+        self.assertIsNone(
+            self.get_item("Несуществующий предмет")
+        )
+
+    def test_20_new_character_relationship(self):
+        self.start([
+            operation("add_npc", "Виктор", 1),
+            operation("change_respect", "Виктор", 5),
+        ])
+
+        with db() as conn:
+            row = conn.execute(
+                """
+                SELECT r.respect
+                FROM rpg_relationships AS r
+                JOIN rpg_characters AS c
+                  ON c.id = r.character_id
+                 AND c.story_id = r.story_id
+                WHERE c.story_id = %s
+                  AND c.name = %s
+                """,
+                (self.story_id, "Виктор"),
+            ).fetchone()
+
+        self.assertIsNotNone(row)
+        self.assertEqual(row["respect"], 5)
+
+        self.regenerate([], 1)
+
+        with db() as conn:
+            remaining = conn.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM rpg_characters
+                WHERE story_id = %s
+                  AND name = %s
+                """,
+                (self.story_id, "Виктор"),
+            ).fetchone()
+
+        self.assertEqual(remaining["total"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
