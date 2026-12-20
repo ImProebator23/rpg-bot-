@@ -4,9 +4,14 @@ on:
   push:
     branches:
       - rpg-v4
+
     paths:
       - "timeline_changes.py"
       - "timeline_ai_test.py"
+      - "extended_ai_test.py"
+      - "extended_changes.py"
+      - "relationship_changes.py"
+      - "inventory_changes.py"
       - "game_clock.py"
       - "quests.py"
       - "events.py"
@@ -30,7 +35,7 @@ permissions:
 
 jobs:
   ai-timeline:
-    name: AI Quests Events and Regeneration Tests
+    name: AI Quests Events Relationships and Inventory Tests
 
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -111,17 +116,21 @@ jobs:
             world_scene.py \
             world_changes.py \
             timeline_ai_test.py \
+            relationship_changes.py \
+            inventory_changes.py \
+            extended_changes.py \
             game.py \
             gemini.py \
             snapshots.py \
             regeneration.py
 
-      - name: Check extended world schema
+      - name: Check world operation schema
         run: |
           python - <<'PY'
           import timeline_changes
           import world_changes
           import world_scene
+          import extended_changes
 
           schema = world_scene.get_world_schema()
 
@@ -131,11 +140,12 @@ jobs:
 
           assert changes["maxItems"] == 8
 
-          operations = changes["items"]["properties"]["type"]["enum"]
+          operation_list = changes["items"]["properties"]["type"]["enum"]
+          operations = set(operation_list)
 
-          assert len(operations) == 8
+          assert len(operation_list) == len(operations)
 
-          required = {
+          base_operations = {
               "add_npc",
               "add_item",
               "change_trust",
@@ -146,7 +156,7 @@ jobs:
               "schedule_event",
           }
 
-          assert set(operations) == required
+          assert base_operations.issubset(operations)
 
           assert len(
               timeline_changes.TIMELINE_OPERATIONS
@@ -154,9 +164,25 @@ jobs:
 
           assert world_changes.MAX_WORLD_CHANGES == 8
 
-          print("Extended world schema: OK")
+          extended = set(
+              extended_changes.EXTENDED_OPERATIONS
+          )
+
+          assert len(extended) == 13
+
+          expected = base_operations | extended
+
+          if hasattr(world_scene, "WORLD_SCHEMA_VERSION"):
+              assert world_scene.WORLD_SCHEMA_VERSION >= 2
+              assert operations == expected
+              assert len(operations) == 20
+          else:
+              assert operations == base_operations
+
           print("World operations:", len(operations))
           print("Timeline operations: 5")
+          print("Extended operations: 13")
+          print("World schema: OK")
           PY
 
       - name: Run calendar quests and events tests
@@ -171,17 +197,26 @@ jobs:
       - name: Run existing AI world integration tests
         run: python world_ai_test.py
 
-      - name: Run new AI timeline integration tests
+      - name: Run AI timeline integration tests
         run: python timeline_ai_test.py
+
+      - name: Run extended relationship and inventory tests
+        run: python extended_changes_test.py
+
+      - name: Run extended AI integration tests
+        if: hashFiles('extended_ai_test.py') != ''
+        run: |
+          python -m py_compile extended_ai_test.py
+          python extended_ai_test.py
 
       - name: Integration check completed
         run: |
           echo "Calendar integration: OK"
           echo "AI quest creation: OK"
           echo "AI quest progress: OK"
-          echo "AI quest completion: OK"
-          echo "AI quest failure: OK"
           echo "Scheduled events: OK"
+          echo "Extended inventory: OK"
+          echo "Extended relationships: OK"
           echo "Regeneration rollback: OK"
-          echo "Existing game regression tests: OK"
-          echo "RPG 4.0 AI timeline integration passed."
+          echo "Existing regression tests: OK"
+          echo "RPG 4.0 integration checks passed."
