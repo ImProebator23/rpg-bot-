@@ -41,6 +41,8 @@ import bot
 import config
 import stories
 
+from achievement_catalog import ACHIEVEMENTS
+
 from database import (
     db,
     open_database,
@@ -218,7 +220,13 @@ class APICoreTests(unittest.TestCase):
     def test_application_info(self):
         info = api_app.get_application_api_info()
 
-        self.assertEqual(info["game_routes"], 9)
+        self.assertGreaterEqual(info["game_routes"], 9)
+
+        self.assertEqual(
+            info["modules"]["account"]["route_count"],
+            9,
+        )
+
         self.assertTrue(info["protected_routes"])
 
     def test_routes_registered(self):
@@ -784,6 +792,11 @@ class AccountAPITests(unittest.TestCase):
             0,
         )
 
+        self.assertEqual(
+            result["achievements"]["total"],
+            len(ACHIEVEMENTS),
+        )
+
     def test_achievement_list(self):
         self.grant_access()
 
@@ -791,8 +804,46 @@ class AccountAPITests(unittest.TestCase):
             self.get("/api/achievements")
         )
 
-        self.assertEqual(len(result["items"]), 30)
-        self.assertEqual(result["summary"]["total"], 30)
+        expected_total = len(ACHIEVEMENTS)
+
+        self.assertGreaterEqual(expected_total, 40)
+
+        self.assertEqual(
+            len(result["items"]),
+            expected_total,
+        )
+
+        self.assertEqual(
+            result["summary"]["total"],
+            expected_total,
+        )
+
+        self.assertEqual(
+            result["total"],
+            expected_total,
+        )
+
+        self.assertEqual(
+            result["filtered_total"],
+            expected_total,
+        )
+
+        expected_codes = {
+            item.code
+            for item in ACHIEVEMENTS
+            if not item.secret
+        }
+
+        actual_codes = {
+            item["code"]
+            for item in result["items"]
+            if not item["secret"]
+        }
+
+        self.assertEqual(
+            actual_codes,
+            expected_codes,
+        )
 
     def test_achievement_category(self):
         self.grant_access()
@@ -803,7 +854,33 @@ class AccountAPITests(unittest.TestCase):
             )
         )
 
-        self.assertEqual(result["filtered_total"], 6)
+        expected = [
+            item
+            for item in ACHIEVEMENTS
+            if item.category == "journey"
+        ]
+
+        self.assertGreaterEqual(len(expected), 7)
+
+        self.assertEqual(
+            result["filtered_total"],
+            len(expected),
+        )
+
+        self.assertEqual(
+            len(result["items"]),
+            len(expected),
+        )
+
+        self.assertTrue(all(
+            item["category"] == "journey"
+            for item in result["items"]
+        ))
+
+        self.assertEqual(
+            result["summary"]["total"],
+            len(ACHIEVEMENTS),
+        )
 
     def test_achievement_bad_filter(self):
         self.grant_access()
@@ -842,6 +919,144 @@ class AccountAPITests(unittest.TestCase):
         }
 
         self.assertIn("first_story", codes)
+
+    def test_achievement_award_not_duplicated(self):
+        self.grant_access()
+
+        stories.create_story(
+            self.user_id,
+            title="Проверка награды",
+        )
+
+        first = self.success(
+            self.post("/api/achievements/check", {})
+        )
+
+        second = self.success(
+            self.post("/api/achievements/check", {})
+        )
+
+        self.assertGreater(first["new_count"], 0)
+        self.assertEqual(second["new_count"], 0)
+        self.assertEqual(second["new_points"], 0)
+        self.assertEqual(second["newly_unlocked"], [])
+
+        self.assertEqual(
+            first["summary"]["unlocked"],
+            second["summary"]["unlocked"],
+        )
+
+    def test_achievement_locked_filter(self):
+        self.grant_access()
+
+        result = self.success(
+            self.get(
+                "/api/achievements?status=locked"
+            )
+        )
+
+        self.assertGreater(
+            result["filtered_total"],
+            0,
+        )
+
+        self.assertTrue(all(
+            not item["unlocked"]
+            for item in result["items"]
+        ))
+
+        self.assertEqual(
+            result["filtered_total"],
+            len(result["items"]),
+        )
+
+    def test_achievement_unlocked_filter(self):
+        self.grant_access()
+
+        stories.create_story(
+            self.user_id,
+            title="Проверка фильтра",
+        )
+
+        result = self.success(
+            self.get(
+                "/api/achievements?status=unlocked"
+            )
+        )
+
+        self.assertGreater(
+            result["filtered_total"],
+            0,
+        )
+
+        self.assertTrue(all(
+            item["unlocked"]
+            for item in result["items"]
+        ))
+
+        self.assertEqual(
+            result["filtered_total"],
+            result["summary"]["unlocked"],
+        )
+
+    def test_secret_achievement_protection(self):
+        self.grant_access()
+
+        result = self.success(
+            self.get("/api/achievements")
+        )
+
+        expected_secret = sum(
+            item.secret
+            for item in ACHIEVEMENTS
+        )
+
+        secret_items = [
+            item for item in result["items"]
+            if item["secret"]
+        ]
+
+        self.assertEqual(
+            len(secret_items),
+            expected_secret,
+        )
+
+        self.assertGreater(expected_secret, 0)
+
+        for item in secret_items:
+            if not item["unlocked"]:
+                self.assertTrue(item["hidden"])
+                self.assertIsNone(item["code"])
+                self.assertIsNone(item["progress"])
+                self.assertIsNone(item["unlocked_at"])
+
+    def test_achievement_points(self):
+        self.grant_access()
+
+        result = self.success(
+            self.get("/api/achievements")
+        )
+
+        maximum_points = sum(
+            item.points
+            for item in ACHIEVEMENTS
+        )
+
+        self.assertEqual(
+            result["summary"]["maximum_points"],
+            maximum_points,
+        )
+
+        current_points = sum(
+            item["points"]
+            for item in result["items"]
+            if item["unlocked"]
+        )
+
+        self.assertEqual(
+            result["summary"]["points"],
+            current_points,
+        )
 
     def test_client_award_rejected(self):
         self.grant_access()
