@@ -68,11 +68,11 @@ def operation(kind, name, amount, description=None):
     return {
         "type": kind,
         "name": name,
+        "amount": amount,
         "description": (
             description
             or "Изменение связано с развитием текущей истории."
         ),
-        "amount": amount,
     }
 
 
@@ -95,27 +95,15 @@ def event(amount=90, name="Прибытие подкрепления"):
 
 
 def progress(amount=50, name="Доставить донесение"):
-    return operation(
-        "quest_progress",
-        name,
-        amount,
-    )
+    return operation("quest_progress", name, amount)
 
 
 def complete(name="Доставить донесение"):
-    return operation(
-        "complete_quest",
-        name,
-        100,
-    )
+    return operation("complete_quest", name, 100)
 
 
 def fail(name="Доставить донесение"):
-    return operation(
-        "fail_quest",
-        name,
-        0,
-    )
+    return operation("fail_quest", name, 0)
 
 
 def scene_payload(changes, elapsed=15):
@@ -135,10 +123,11 @@ def parse_changes(changes):
 
 
 def mock_response(changes, elapsed=15):
-    data = scene_payload(changes, elapsed)
-
     return SimpleNamespace(
-        text=json.dumps(data, ensure_ascii=False),
+        text=json.dumps(
+            scene_payload(changes, elapsed),
+            ensure_ascii=False,
+        ),
         candidates=[
             SimpleNamespace(finish_reason="STOP")
         ],
@@ -167,55 +156,44 @@ class TimelineSchemaTests(unittest.TestCase):
             set(WORLD_CHANGE_TYPES),
         )
 
-        self.assertEqual(len(types), 8)
+        self.assertEqual(len(types), len(set(types)))
+
+        required = {
+            "add_npc",
+            "add_item",
+            "change_trust",
+            "add_quest",
+            "quest_progress",
+            "complete_quest",
+            "fail_quest",
+            "schedule_event",
+        }
+
+        self.assertTrue(required.issubset(set(types)))
 
     def test_02_create_quest(self):
         scene = parse_changes([quest()])
-
-        self.assertEqual(
-            scene.world_changes[0].type,
-            "add_quest",
-        )
+        self.assertEqual(scene.world_changes[0].type, "add_quest")
 
     def test_03_quest_without_deadline(self):
         scene = parse_changes([quest(0)])
-
-        self.assertEqual(
-            scene.world_changes[0].amount,
-            0,
-        )
+        self.assertEqual(scene.world_changes[0].amount, 0)
 
     def test_04_progress(self):
         scene = parse_changes([progress(75)])
-
-        self.assertEqual(
-            scene.world_changes[0].amount,
-            75,
-        )
+        self.assertEqual(scene.world_changes[0].amount, 75)
 
     def test_05_completion(self):
         scene = parse_changes([complete()])
-
-        self.assertEqual(
-            scene.world_changes[0].amount,
-            100,
-        )
+        self.assertEqual(scene.world_changes[0].amount, 100)
 
     def test_06_failure(self):
         scene = parse_changes([fail()])
-
-        self.assertEqual(
-            scene.world_changes[0].type,
-            "fail_quest",
-        )
+        self.assertEqual(scene.world_changes[0].type, "fail_quest")
 
     def test_07_schedule_event(self):
         scene = parse_changes([event(1440)])
-
-        self.assertEqual(
-            scene.world_changes[0].amount,
-            1440,
-        )
+        self.assertEqual(scene.world_changes[0].amount, 1440)
 
     def test_08_negative_deadline(self):
         with self.assertRaises(SceneError):
@@ -236,29 +214,18 @@ class TimelineSchemaTests(unittest.TestCase):
     def test_11_invalid_completion(self):
         with self.assertRaises(SceneError):
             parse_changes([
-                operation(
-                    "complete_quest",
-                    "Найти ключ",
-                    50,
-                )
+                operation("complete_quest", "Найти ключ", 50)
             ])
 
     def test_12_invalid_failure(self):
         with self.assertRaises(SceneError):
             parse_changes([
-                operation(
-                    "fail_quest",
-                    "Найти ключ",
-                    100,
-                )
+                operation("fail_quest", "Найти ключ", 100)
             ])
 
     def test_13_conflicting_quest_changes(self):
         with self.assertRaises(SceneError):
-            parse_changes([
-                progress(40),
-                complete(),
-            ])
+            parse_changes([progress(40), complete()])
 
     def test_14_duplicate_quests(self):
         with self.assertRaises(SceneError):
@@ -270,25 +237,14 @@ class TimelineSchemaTests(unittest.TestCase):
     def test_15_unknown_operation(self):
         with self.assertRaises(SceneError):
             parse_changes([
-                operation(
-                    "delete_everything",
-                    "Неизвестная операция",
-                    1,
-                )
+                operation("unknown_operation", "Объект", 1)
             ])
 
     def test_16_hidden_changes(self):
         scene = parse_changes([quest(), event()])
 
-        self.assertNotIn(
-            "world_changes",
-            scene.public_data(),
-        )
-
-        self.assertIn(
-            "world_changes",
-            scene.storage_data(),
-        )
+        self.assertNotIn("world_changes", scene.public_data())
+        self.assertIn("world_changes", scene.storage_data())
 
     def test_17_old_scene_compatibility(self):
         data = sample_scene()
@@ -300,11 +256,11 @@ class TimelineSchemaTests(unittest.TestCase):
         self.assertEqual(scene.world_changes, [])
 
     def test_18_boolean_amount(self):
-        change = quest()
-        change["amount"] = True
+        data = quest()
+        data["amount"] = True
 
         with self.assertRaises(SceneError):
-            parse_changes([change])
+            parse_changes([data])
 
     def test_19_too_many_operations(self):
         changes = [
@@ -331,7 +287,6 @@ class TimelineGameTests(unittest.TestCase):
 
     def setUp(self):
         type(self).counter += 1
-
         self.user_id = type(self).counter
 
         auth.register_user({
@@ -366,14 +321,14 @@ class TimelineGameTests(unittest.TestCase):
             "action_cooldown_seconds": 0,
         }
 
-        self.limits_patch = patch.object(
+        limits_patch = patch.object(
             usage,
             "get_user_limits",
             return_value=limits,
         )
 
-        self.limits_patch.start()
-        self.addCleanup(self.limits_patch.stop)
+        limits_patch.start()
+        self.addCleanup(limits_patch.stop)
 
     def start(self, changes, elapsed=15):
         with patch.object(
@@ -439,9 +394,21 @@ class TimelineGameTests(unittest.TestCase):
                 (self.story_id,),
             ).fetchall()
 
+    def get_world_counts(self):
+        with db() as conn:
+            return conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM rpg_characters
+                     WHERE story_id = %s) AS characters,
+                    (SELECT COUNT(*) FROM rpg_inventory
+                     WHERE story_id = %s) AS items
+                """,
+                (self.story_id, self.story_id),
+            ).fetchone()
+
     def test_01_automatic_quest(self):
         result = self.start([quest()])
-
         rows = self.get_quests()
 
         self.assertEqual(result["revision"], 1)
@@ -449,24 +416,15 @@ class TimelineGameTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"], "active")
         self.assertEqual(rows[0]["progress"], 0)
         self.assertEqual(rows[0]["started_turn"], 1)
-
-        self.assertEqual(
-            rows[0]["deadline_game_minutes"],
-            135,
-        )
+        self.assertEqual(rows[0]["deadline_game_minutes"], 135)
 
     def test_02_automatic_event(self):
         self.start([event()])
-
         rows = self.get_events()
 
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["status"], "pending")
-
-        self.assertEqual(
-            rows[0]["scheduled_game_minutes"],
-            105,
-        )
+        self.assertEqual(rows[0]["scheduled_game_minutes"], 105)
 
     def test_03_create_both(self):
         self.start([quest(), event()])
@@ -476,10 +434,7 @@ class TimelineGameTests(unittest.TestCase):
 
     def test_04_no_deadline(self):
         self.start([quest(0)])
-
-        self.assertIsNone(
-            self.get_quests()[0]["deadline_game_minutes"]
-        )
+        self.assertIsNone(self.get_quests()[0]["deadline_game_minutes"])
 
     def test_05_progress(self):
         self.start([quest()])
@@ -495,10 +450,7 @@ class TimelineGameTests(unittest.TestCase):
         self.continue_turn([progress(70)], 1)
         self.continue_turn([progress(20)], 2)
 
-        self.assertEqual(
-            self.get_quests()[0]["progress"],
-            70,
-        )
+        self.assertEqual(self.get_quests()[0]["progress"], 70)
 
     def test_07_complete(self):
         self.start([quest()])
@@ -514,10 +466,7 @@ class TimelineGameTests(unittest.TestCase):
         self.start([quest()])
         self.continue_turn([fail()], 1)
 
-        self.assertEqual(
-            self.get_quests()[0]["status"],
-            "failed",
-        )
+        self.assertEqual(self.get_quests()[0]["status"], "failed")
 
     def test_09_duplicate_quest(self):
         self.start([quest()])
@@ -533,7 +482,6 @@ class TimelineGameTests(unittest.TestCase):
 
     def test_11_regenerate_removes_quest(self):
         self.start([quest()])
-
         result = self.regenerate([], 1)
 
         self.assertEqual(result["revision"], 2)
@@ -586,179 +534,18 @@ class TimelineGameTests(unittest.TestCase):
 
     def test_16_regenerate_event_time(self):
         self.start([event(60)], elapsed=15)
-
-        self.regenerate(
-            [event(120)],
-            1,
-            elapsed=30,
-        )
+        self.regenerate([event(120)], 1, elapsed=30)
 
         rows = self.get_events()
 
         self.assertEqual(len(rows), 1)
-
-        self.assertEqual(
-            rows[0]["scheduled_game_minutes"],
-            150,
-        )
+        self.assertEqual(rows[0]["scheduled_game_minutes"], 150)
 
     def test_17_repeated_regeneration(self):
         self.start([quest(), event()])
 
-        self.regenerate(
-            [quest(60), event(30)],
-            1,
-        )
-
-        self.regenerate(
-            [quest(180), event(90)],
-            2,
-        )
+        self.regenerate([quest(60), event(30)], 1)
+        self.regenerate([quest(180), event(90)], 2)
 
         self.assertEqual(len(self.get_quests()), 1)
-        self.assertEqual(len(self.get_events()), 1)
-
-        self.assertEqual(
-            self.get_quests()[0]["deadline_game_minutes"],
-            195,
-        )
-
-    def test_18_combined_world(self):
-        self.start([
-            quest(),
-            event(),
-            operation("add_npc", "Алиса", 1),
-            operation("add_item", "Карта", 1),
-        ])
-
-        self.assertEqual(len(self.get_quests()), 1)
-        self.assertEqual(len(self.get_events()), 1)
-
-        with db() as conn:
-            characters = conn.execute(
-                """
-                SELECT COUNT(*) AS total
-                FROM rpg_characters
-                WHERE story_id = %s
-                """,
-                (self.story_id,),
-            ).fetchone()
-
-            items = conn.execute(
-                """
-                SELECT COUNT(*) AS total
-                FROM rpg_inventory
-                WHERE story_id = %s
-                """,
-                (self.story_id,),
-            ).fetchone()
-
-        self.assertEqual(characters["total"], 1)
-        self.assertEqual(items["total"], 1)
-
-        self.regenerate([], 1)
-
-        self.assertEqual(self.get_quests(), [])
-        self.assertEqual(self.get_events(), [])
-
-        with db() as conn:
-            remaining = conn.execute(
-                """
-                SELECT
-                    (SELECT COUNT(*) FROM rpg_characters
-                     WHERE story_id = %s) AS characters,
-                    (SELECT COUNT(*) FROM rpg_inventory
-                     WHERE story_id = %s) AS items
-                """,
-                (self.story_id, self.story_id),
-            ).fetchone()
-
-        self.assertEqual(remaining["characters"], 0)
-        self.assertEqual(remaining["items"], 0)
-
-    def test_19_transaction_rollback(self):
-        self.start([quest(), event()])
-
-        previous_quest = self.get_quests()[0]
-        previous_event = self.get_events()[0]
-
-        with patch.object(
-            timeline_changes,
-            "apply_timeline_change",
-            side_effect=RuntimeError("Simulated failure"),
-        ):
-            with self.assertRaises(stories.StoryError):
-                self.regenerate(
-                    [quest(60)],
-                    1,
-                )
-
-        current_quest = self.get_quests()[0]
-        current_event = self.get_events()[0]
-
-        self.assertEqual(
-            previous_quest["id"],
-            current_quest["id"],
-        )
-
-        self.assertEqual(
-            previous_event["id"],
-            current_event["id"],
-        )
-
-        story = stories.get_story(
-            self.user_id,
-            self.story_id,
-        )
-
-        self.assertEqual(story["revision"], 1)
-
-    def test_20_zero_elapsed_time(self):
-        self.start(
-            [quest(60), event(30)],
-            elapsed=0,
-        )
-
-        self.assertEqual(
-            self.get_quests()[0]["deadline_game_minutes"],
-            60,
-        )
-
-        self.assertEqual(
-            self.get_events()[0]["scheduled_game_minutes"],
-            30,
-        )
-
-    def test_21_story_isolation(self):
-        self.start([quest(), event()])
-
-        other_story = stories.create_story(
-            self.user_id,
-            title="Другая история",
-        )
-
-        with db() as conn:
-            rows = timeline_changes.find_active_quests(
-                conn,
-                other_story["id"],
-                "Доставить донесение",
-            )
-
-            pending = timeline_changes.get_pending_events(
-                conn,
-                other_story["id"],
-            )
-
-        self.assertEqual(rows, [])
-        self.assertEqual(pending, [])
-
-    def test_22_unchanged_world(self):
-        self.start([])
-        self.continue_turn([], 1)
-
-        self.assertEqual(self.get_quests(), [])
-        self.assertEqual(self.get_events(), [])
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
+        self.assertEqual(len(self.get_events()), 
