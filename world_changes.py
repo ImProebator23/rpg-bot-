@@ -36,12 +36,10 @@ def find_matching(rows, name):
 
 def find_characters(conn, story_id, name):
     rows = conn.execute(
-        """
-        SELECT id, name, character_type
-        FROM rpg_characters
-        WHERE story_id = %s
-        ORDER BY created_at, id
-        """,
+        "SELECT id, name, character_type "
+        "FROM rpg_characters "
+        "WHERE story_id = %s "
+        "ORDER BY created_at, id",
         (story_id,),
     ).fetchall()
 
@@ -50,12 +48,10 @@ def find_characters(conn, story_id, name):
 
 def find_items(conn, story_id, name):
     rows = conn.execute(
-        """
-        SELECT id, name
-        FROM rpg_inventory
-        WHERE story_id = %s
-        ORDER BY created_at, id
-        """,
+        "SELECT id, name "
+        "FROM rpg_inventory "
+        "WHERE story_id = %s "
+        "ORDER BY created_at, id",
         (story_id,),
     ).fetchall()
 
@@ -81,7 +77,13 @@ def add_npc(conn, story, change, turn_number):
     if not config.FEATURE_CHARACTERS:
         return None
 
-    if find_characters(conn, story["id"], change.name):
+    existing = find_characters(
+        conn,
+        story["id"],
+        change.name,
+    )
+
+    if existing:
         return None
 
     character = characters.insert_character(
@@ -105,7 +107,13 @@ def add_item(conn, story, change, turn_number):
     if not config.FEATURE_INVENTORY:
         return None
 
-    if find_items(conn, story["id"], change.name):
+    existing = find_items(
+        conn,
+        story["id"],
+        change.name,
+    )
+
+    if existing:
         return None
 
     item = inventory.insert_item(
@@ -146,7 +154,9 @@ def apply_single_change(
             400,
         )
 
-    if change.type == "add_npc":
+    operation = change.type
+
+    if operation == "add_npc":
         return add_npc(
             conn,
             story,
@@ -154,7 +164,7 @@ def apply_single_change(
             turn_number,
         )
 
-    if change.type == "add_item":
+    if operation == "add_item":
         return add_item(
             conn,
             story,
@@ -162,7 +172,7 @@ def apply_single_change(
             turn_number,
         )
 
-    if change.type == "change_trust":
+    if operation == "change_trust":
         return change_trust(
             conn,
             story,
@@ -170,7 +180,7 @@ def apply_single_change(
             turn_number,
         )
 
-    if change.type in extended_changes.EXTENDED_OPERATIONS:
+    if operation in extended_changes.EXTENDED_OPERATIONS:
         return extended_changes.apply_extended_change(
             conn,
             story,
@@ -178,7 +188,7 @@ def apply_single_change(
             turn_number,
         )
 
-    if change.type in timeline_changes.TIMELINE_OPERATIONS:
+    if operation in timeline_changes.TIMELINE_OPERATIONS:
         return timeline_changes.apply_timeline_change(
             conn,
             story,
@@ -193,12 +203,7 @@ def apply_single_change(
     )
 
 
-def apply_world_changes(
-    conn,
-    story,
-    scene,
-    turn_number,
-):
+def apply_world_changes(conn, story, scene, turn_number):
     changes = getattr(scene, "world_changes", [])
 
     if not isinstance(changes, list):
@@ -243,14 +248,12 @@ def undo_npc(conn, story_id, entry, turn_number):
     )
 
     row = conn.execute(
-        """
-        DELETE FROM rpg_characters
-        WHERE id = %s
-          AND story_id = %s
-          AND character_type = 'npc'
-          AND first_met_turn = %s
-        RETURNING id
-        """,
+        "DELETE FROM rpg_characters "
+        "WHERE id = %s "
+        "AND story_id = %s "
+        "AND character_type = 'npc' "
+        "AND first_met_turn = %s "
+        "RETURNING id",
         (character_id, story_id, turn_number),
     ).fetchone()
 
@@ -267,13 +270,11 @@ def undo_item(conn, story_id, entry, turn_number):
     )
 
     row = conn.execute(
-        """
-        DELETE FROM rpg_inventory
-        WHERE id = %s
-          AND story_id = %s
-          AND acquired_turn = %s
-        RETURNING id
-        """,
+        "DELETE FROM rpg_inventory "
+        "WHERE id = %s "
+        "AND story_id = %s "
+        "AND acquired_turn = %s "
+        "RETURNING id",
         (item_id, story_id, turn_number),
     ).fetchone()
 
@@ -289,7 +290,10 @@ def undo_relationship(conn, story_id, entry):
     trust = entry.get("trust")
     important_events = entry.get("important_events")
 
-    if type(trust) is not int or not 0 <= trust <= 100:
+    if type(trust) is not int:
+        raise invalid_journal()
+
+    if not 0 <= trust <= 100:
         raise invalid_journal()
 
     if not isinstance(important_events, list):
@@ -303,5 +307,144 @@ def undo_relationship(conn, story_id, entry):
         raise invalid_journal() from None
 
     row = conn.execute(
-        """
-        UPDATE 
+        "UPDATE rpg_relationships "
+        "SET trust = %s, "
+        "important_events = %s, "
+        "updated_at = %s "
+        "WHERE story_id = %s "
+        "AND character_id = %s "
+        "RETURNING id",
+        (
+            trust,
+            Jsonb(important_events),
+            updated_at,
+            story_id,
+            character_id,
+        ),
+    ).fetchone()
+
+    if row is None:
+        raise invalid_journal()
+
+
+def undo_world_changes(
+    conn,
+    story_id,
+    journal,
+    turn_number,
+):
+    if not isinstance(journal, list):
+        raise invalid_journal()
+
+    if len(journal) > MAX_WORLD_CHANGES:
+        raise invalid_journal()
+
+    for entry in reversed(journal):
+        if not isinstance(entry, dict):
+            raise invalid_journal()
+
+        operation = entry.get("type")
+
+        if not isinstance(operation, str):
+            raise invalid_journal()
+
+        if operation == "remove_npc":
+            undo_npc(
+                conn,
+                story_id,
+                entry,
+                turn_number,
+            )
+
+        elif operation == "remove_item":
+            undo_item(
+                conn,
+                story_id,
+                entry,
+                turn_number,
+            )
+
+        elif operation == "restore_relationship":
+            undo_relationship(
+                conn,
+                story_id,
+                entry,
+            )
+
+        elif operation in extended_changes.EXTENDED_UNDO_OPERATIONS:
+            extended_changes.undo_extended_change(
+                conn,
+                story_id,
+                entry,
+                turn_number,
+            )
+
+        elif operation in timeline_changes.TIMELINE_UNDO_OPERATIONS:
+            timeline_changes.undo_timeline_change(
+                conn,
+                story_id,
+                entry,
+                turn_number,
+            )
+
+        else:
+            raise invalid_journal()
+
+
+def process_world_changes(
+    conn,
+    story,
+    scene,
+    snapshot,
+    regenerated,
+):
+    if regenerated:
+        undo_world_changes(
+            conn,
+            story["id"],
+            snapshot.get("world_undo", []),
+            story["total_turns"],
+        )
+
+    if regenerated:
+        turn_number = story["total_turns"]
+    else:
+        turn_number = story["total_turns"] + 1
+
+    current_story = dict(story)
+
+    if scene.elapsed_minutes > 0:
+        current_story["game_minutes"] = calculate_deadline(
+            snapshot["game_minutes"],
+            scene.elapsed_minutes,
+        )
+    else:
+        current_story["game_minutes"] = snapshot["game_minutes"]
+
+    journal = apply_world_changes(
+        conn,
+        current_story,
+        scene,
+        turn_number,
+    )
+
+    snapshot["world_undo"] = journal
+
+    return journal
+
+
+def get_supported_operations():
+    operations = {
+        "add_npc",
+        "add_item",
+    }
+
+    operations.update(
+        extended_changes.EXTENDED_OPERATIONS
+    )
+
+    operations.update(
+        timeline_changes.TIMELINE_OPERATIONS
+    )
+
+    return sorted(operations)
