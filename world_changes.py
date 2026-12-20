@@ -1,11 +1,16 @@
+from datetime import datetime
+from uuid import UUID
+
 from psycopg.types.json import Jsonb
 
 import characters
 import config
 import inventory
 import relationships
+import timeline_changes
 
-from stories import StoryError, validate_uuid
+from game_clock import calculate_deadline
+from stories import StoryError
 from world_scene import WorldChange
 
 
@@ -13,16 +18,19 @@ class WorldChangeError(StoryError):
     pass
 
 
-def normalize_name(value: str) -> str:
-    return " ".join(value.casefold().split())
+MAX_WORLD_CHANGES = 8
+
+
+def normalize_name(value):
+    return " ".join(value.strip().casefold().split())
 
 
 def find_matching(rows, name):
-    normalized = normalize_name(name)
+    target = normalize_name(name)
 
     return [
         row for row in rows
-        if normalize_name(row["name"]) == normalized
+        if normalize_name(row["name"]) == target
     ]
 
 
@@ -32,7 +40,7 @@ def find_characters(conn, story_id, name):
         SELECT id, name, character_type
         FROM rpg_characters
         WHERE story_id = %s
-        ORDER BY id
+        ORDER BY created_at, id
         """,
         (story_id,),
     ).fetchall()
@@ -46,7 +54,7 @@ def find_items(conn, story_id, name):
         SELECT id, name
         FROM rpg_inventory
         WHERE story_id = %s
-        ORDER BY id
+        ORDER BY created_at, id
         """,
         (story_id,),
     ).fetchall()
@@ -54,26 +62,35 @@ def find_items(conn, story_id, name):
     return find_matching(rows, name)
 
 
+def invalid_journal():
+    return WorldChangeError(
+        "INVALID_WORLD_UNDO",
+        "Не удалось восстановить изменения игрового мира.",
+        409,
+    )
+
+
+def parse_identifier(value):
+    try:
+        return UUID(str(value))
+    except (ValueError, TypeError, AttributeError):
+        raise invalid_journal() from None
+
+
 def add_npc(conn, story, change, turn_number):
     if not config.FEATURE_CHARACTERS:
         return None
 
-    existing = find_characters(
-        conn,
-        story["id"],
-        change.name,
-    )
-
-    if existing:
+    if find_characters(conn, story["id"], change.name):
         return None
 
     character = characters.insert_character(
-        conn=conn,
-        story=story,
+        conn,
+        story,
         name=change.name,
         character_type="npc",
         description=change.description,
-        location=story["current_location"] or "",
+        location=story.get("current_location", ""),
         turn_number=turn_number,
     )
 
@@ -88,21 +105,15 @@ def add_item(conn, story, change, turn_number):
     if not config.FEATURE_INVENTORY:
         return None
 
-    existing = find_items(
-        conn,
-        story["id"],
-        change.name,
-    )
-
-    if existing:
+    if find_items(conn, story["id"], change.name):
         return None
 
     item = inventory.insert_item(
-        conn=conn,
-        story=story,
+        conn,
+        story,
         name=change.name,
-        description=change.description,
         quantity=change.amount,
+        description=change.description,
         acquired_turn=turn_number,
     )
 
@@ -131,56 +142,49 @@ def change_trust(conn, story, change, turn_number):
     if character["character_type"] == "player":
         return None
 
-    relation = relationships.require_relationship(
+    relationship = relationships.require_relationship(
         conn,
         story["id"],
         character["id"],
         lock=True,
     )
 
-    previous = {
+    undo = {
         "type": "restore_relationship",
         "character_id": str(character["id"]),
-        "trust": relation["trust"],
-        "important_events": relation["important_events"] or [],
-        "updated_at": relation["updated_at"].isoformat(),
+        "trust": relationship["trust"],
+        "important_events": relationship["important_events"],
+        "updated_at": relationship["updated_at"].isoformat(),
     }
 
     relationships.apply_relationship_change(
-        conn=conn,
-        story_id=story["id"],
-        character_id=character["id"],
+        conn,
+        story["id"],
+        character["id"],
         changes={"trust": change.amount},
         turn_number=turn_number,
         event=change.description,
     )
 
-    return previous
+    return undo
 
 
-def apply_world_changes(
-    conn,
-    story: dict,
-    scene,
-    turn_number: int,
-) -> list[dict]:
+def apply_world_changes(conn, story, scene, turn_number):
     changes = getattr(scene, "world_changes", [])
 
-    if not changes:
-        return []
-
-    if len(changes) > 8:
+    if not isinstance(changes, list):
         raise WorldChangeError(
-            "TOO_MANY_WORLD_CHANGES",
-            "Слишком много изменений мира.",
-            422,
+            "INVALID_WORLD_CHANGES",
+            "Неверный формат изменений мира.",
+            400,
         )
 
-    operations = {
-        "add_npc": add_npc,
-        "add_item": add_item,
-        "change_trust": change_trust,
-    }
+    if len(changes) > MAX_WORLD_CHANGES:
+        raise WorldChangeError(
+            "TOO_MANY_WORLD_CHANGES",
+            "Слишком много изменений за один ход.",
+            400,
+        )
 
     current_story = dict(story)
     current_story["current_location"] = scene.location
@@ -191,25 +195,39 @@ def apply_world_changes(
         if not isinstance(change, WorldChange):
             raise WorldChangeError(
                 "INVALID_WORLD_CHANGE",
-                "Некорректная операция изменения мира.",
-                422,
+                "Изменение мира не прошло проверку.",
+                400,
             )
 
-        handler = operations.get(change.type)
+        if change.type == "add_npc":
+            undo = add_npc(
+                conn, current_story, change, turn_number
+            )
 
-        if handler is None:
+        elif change.type == "add_item":
+            undo = add_item(
+                conn, current_story, change, turn_number
+            )
+
+        elif change.type == "change_trust":
+            undo = change_trust(
+                conn, current_story, change, turn_number
+            )
+
+        elif change.type in timeline_changes.TIMELINE_OPERATIONS:
+            undo = timeline_changes.apply_timeline_change(
+                conn,
+                current_story,
+                change,
+                turn_number,
+            )
+
+        else:
             raise WorldChangeError(
                 "UNKNOWN_WORLD_CHANGE",
-                "Неизвестная операция изменения мира.",
-                422,
+                "Неизвестное изменение игрового мира.",
+                400,
             )
-
-        undo = handler(
-            conn,
-            current_story,
-            change,
-            turn_number,
-        )
 
         if undo is not None:
             journal.append(undo)
@@ -217,120 +235,142 @@ def apply_world_changes(
     return journal
 
 
-def undo_world_changes(
-    conn,
-    story_id,
-    journal: list,
-    turn_number: int,
-) -> None:
-    if not isinstance(journal, list) or len(journal) > 8:
-        raise WorldChangeError(
-            "INVALID_WORLD_JOURNAL",
-            "Повреждён журнал изменений мира.",
-            409,
+def undo_npc(conn, story_id, entry, turn_number):
+    if entry.get("turn") != turn_number:
+        raise invalid_journal()
+
+    character_id = parse_identifier(
+        entry.get("character_id")
+    )
+
+    row = conn.execute(
+        """
+        DELETE FROM rpg_characters
+        WHERE id = %s
+          AND story_id = %s
+          AND character_type = 'npc'
+          AND first_met_turn = %s
+        RETURNING id
+        """,
+        (character_id, story_id, turn_number),
+    ).fetchone()
+
+    if row is None:
+        raise invalid_journal()
+
+
+def undo_item(conn, story_id, entry, turn_number):
+    if entry.get("turn") != turn_number:
+        raise invalid_journal()
+
+    item_id = parse_identifier(entry.get("item_id"))
+
+    row = conn.execute(
+        """
+        DELETE FROM rpg_inventory
+        WHERE id = %s
+          AND story_id = %s
+          AND acquired_turn = %s
+        RETURNING id
+        """,
+        (item_id, story_id, turn_number),
+    ).fetchone()
+
+    if row is None:
+        raise invalid_journal()
+
+
+def undo_relationship(conn, story_id, entry):
+    character_id = parse_identifier(
+        entry.get("character_id")
+    )
+
+    trust = entry.get("trust")
+    important_events = entry.get("important_events")
+
+    if type(trust) is not int or not 0 <= trust <= 100:
+        raise invalid_journal()
+
+    if not isinstance(important_events, list):
+        raise invalid_journal()
+
+    try:
+        updated_at = datetime.fromisoformat(
+            entry["updated_at"]
         )
+    except (KeyError, ValueError, TypeError):
+        raise invalid_journal() from None
 
-    for operation in reversed(journal):
-        if not isinstance(operation, dict):
-            raise WorldChangeError(
-                "INVALID_WORLD_JOURNAL",
-                "Некорректная запись журнала.",
-                409,
+    row = conn.execute(
+        """
+        UPDATE rpg_relationships
+        SET trust = %s,
+            important_events = %s,
+            updated_at = %s
+        WHERE story_id = %s
+          AND character_id = %s
+        RETURNING id
+        """,
+        (
+            trust,
+            Jsonb(important_events),
+            updated_at,
+            story_id,
+            character_id,
+        ),
+    ).fetchone()
+
+    if row is None:
+        raise invalid_journal()
+
+
+def undo_world_changes(conn, story_id, journal, turn_number):
+    if not isinstance(journal, list):
+        raise invalid_journal()
+
+    if len(journal) > MAX_WORLD_CHANGES:
+        raise invalid_journal()
+
+    for entry in reversed(journal):
+        if not isinstance(entry, dict):
+            raise invalid_journal()
+
+        operation = entry.get("type")
+
+        if operation == "remove_npc":
+            undo_npc(
+                conn, story_id, entry, turn_number
             )
 
-        operation_type = operation.get("type")
-
-        if operation_type == "remove_npc":
-            character_id = validate_uuid(
-                operation.get("character_id")
+        elif operation == "remove_item":
+            undo_item(
+                conn, story_id, entry, turn_number
             )
 
-            result = conn.execute(
-                """
-                DELETE FROM rpg_characters
-                WHERE id = %s
-                  AND story_id = %s
-                  AND character_type = 'npc'
-                  AND first_met_turn = %s
-                RETURNING id
-                """,
-                (character_id, story_id, turn_number),
-            ).fetchone()
-
-        elif operation_type == "remove_item":
-            item_id = validate_uuid(operation.get("item_id"))
-
-            result = conn.execute(
-                """
-                DELETE FROM rpg_inventory
-                WHERE id = %s
-                  AND story_id = %s
-                  AND acquired_turn = %s
-                RETURNING id
-                """,
-                (item_id, story_id, turn_number),
-            ).fetchone()
-
-        elif operation_type == "restore_relationship":
-            character_id = validate_uuid(
-                operation.get("character_id")
+        elif operation == "restore_relationship":
+            undo_relationship(
+                conn, story_id, entry
             )
 
-            trust = operation.get("trust")
-            events = operation.get("important_events")
-
-            if (
-                type(trust) is not int
-                or not 0 <= trust <= 100
-                or not isinstance(events, list)
-            ):
-                raise WorldChangeError(
-                    "INVALID_RELATIONSHIP_JOURNAL",
-                    "Повреждены данные отношений.",
-                    409,
-                )
-
-            result = conn.execute(
-                """
-                UPDATE rpg_relationships
-                SET trust = %s,
-                    important_events = %s,
-                    updated_at = %s
-                WHERE story_id = %s
-                  AND character_id = %s
-                RETURNING id
-                """,
-                (
-                    trust,
-                    Jsonb(events),
-                    operation["updated_at"],
-                    story_id,
-                    character_id,
-                ),
-            ).fetchone()
+        elif operation in timeline_changes.TIMELINE_UNDO_OPERATIONS:
+            timeline_changes.undo_timeline_change(
+                conn,
+                story_id,
+                entry,
+                turn_number,
+            )
 
         else:
-            raise WorldChangeError(
-                "UNKNOWN_UNDO_OPERATION",
-                "Неизвестная операция восстановления.",
-                409,
-            )
-
-        if not result:
-            raise WorldChangeError(
-                "WORLD_RESTORE_FAILED",
-                "Не удалось восстановить состояние мира.",
-                409,
-            )
+            raise invalid_journal()
 
 
 def process_world_changes(
     conn,
-    story: dict,
+    story,
     scene,
-    snapshot: dict,
-    regenerated: bool,
-) -> None:
+    snapshot,
+    regenerated,
+):
     if regenerated:
         undo_world_changes(
             conn,
@@ -345,11 +385,23 @@ def process_world_changes(
         else story["total_turns"] + 1
     )
 
+    current_story = dict(story)
+
+    if scene.elapsed_minutes > 0:
+        current_story["game_minutes"] = calculate_deadline(
+            snapshot["game_minutes"],
+            scene.elapsed_minutes,
+        )
+    else:
+        current_story["game_minutes"] = snapshot["game_minutes"]
+
     journal = apply_world_changes(
         conn,
-        story,
+        current_story,
         scene,
         turn_number,
     )
 
     snapshot["world_undo"] = journal
+
+    return journal
