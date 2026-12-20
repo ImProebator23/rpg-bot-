@@ -1,9 +1,11 @@
+import json
 import logging
 import time
 
 from psycopg.types.json import Jsonb
 
 import config
+import game_timeline
 import gemini
 import memory
 import turns
@@ -34,6 +36,9 @@ from stories import (
 
 logger = logging.getLogger(__name__)
 
+GAME_ENGINE_VERSION = 2
+TIMELINE_INTEGRATION_ENABLED = True
+
 
 class GameError(StoryError):
     pass
@@ -57,6 +62,7 @@ def require_player(user_id: int) -> dict:
         )
 
     require_game_available(user)
+
     return user
 
 
@@ -78,7 +84,8 @@ def get_generation_settings(story: dict) -> dict:
         "style": settings.get("style", "balanced"),
         "perspective": settings.get("perspective", "second"),
         "response_length": settings.get(
-            "response_length", "medium"
+            "response_length",
+            "medium",
         ),
     }
 
@@ -112,6 +119,7 @@ def fit_previous_scene(
     previous_scene: str,
 ) -> str:
     limit = config.AI_MAX_CONTEXT_CHARACTERS
+
     text = previous_scene[:6000]
 
     while text:
@@ -130,6 +138,88 @@ def fit_previous_scene(
     return ""
 
 
+def calculate_timeline_size(timeline: dict) -> int:
+    if not timeline.get("enabled"):
+        return 0
+
+    content = timeline.get("context", {})
+
+    return len(
+        json.dumps(
+            content,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    ) + 100
+
+
+def build_combined_context(
+    user_id,
+    story_id,
+    action,
+    mode,
+    timeline,
+):
+    budget = calculate_context_budget(action, mode)
+
+    timeline_size = calculate_timeline_size(timeline)
+
+    memory_budget = max(
+        1000,
+        budget - timeline_size,
+    )
+
+    context = memory.get_game_context(
+        story_id,
+        user_id,
+        budget=memory_budget,
+    )
+
+    combined = game_timeline.attach_timeline_context(
+        context,
+        timeline,
+    )
+
+    prompt = build_game_prompt(
+        action=action,
+        context=combined,
+        mode=mode,
+    )
+
+    limit = config.AI_MAX_CONTEXT_CHARACTERS
+
+    if len(prompt) <= limit:
+        return combined
+
+    timeline_context = combined.get("timeline")
+
+    if isinstance(timeline_context, dict):
+        for key in (
+            "pending_events",
+            "quest_deadlines",
+            "recent_consequences",
+        ):
+            entries = timeline_context.get(key)
+
+            if isinstance(entries, list):
+                timeline_context[key] = entries[:3]
+
+    prompt = build_game_prompt(
+        action=action,
+        context=combined,
+        mode=mode,
+    )
+
+    if len(prompt) > limit:
+        raise GameError(
+            "CONTEXT_LIMIT",
+            "Игровой контекст превышает допустимый размер.",
+            422,
+        )
+
+    return combined
+
+
 def prepare_generation(
     user_id: int,
     story_id,
@@ -146,7 +236,10 @@ def prepare_generation(
         )
 
         if mode == "regenerate":
-            preparation = prepare_regeneration(conn, story)
+            preparation = prepare_regeneration(
+                conn,
+                story,
+            )
 
             if preparation["action"] != action:
                 raise GameError(
@@ -165,13 +258,34 @@ def prepare_generation(
 
             return preparation
 
-    context = memory.get_game_context(
-        story_id,
-        user_id,
-        budget=calculate_context_budget(action, mode),
+        timeline = game_timeline.build_generation_timeline(
+            conn=conn,
+            story=story,
+            action=action,
+            first_turn=(
+                mode == "start"
+                and story["total_turns"] == 0
+            ),
+        )
+
+    context = build_combined_context(
+        user_id=user_id,
+        story_id=story_id,
+        action=action,
+        mode=mode,
+        timeline=timeline,
     )
 
-    snapshot = create_turn_snapshot(story, context)
+    snapshot = create_turn_snapshot(
+        story,
+        context,
+    )
+
+    game_timeline.prepare_timeline_snapshot(
+        story,
+        snapshot,
+        timeline,
+    )
 
     return {
         "story": story,
@@ -200,12 +314,10 @@ def insert_new_messages(
     )
 
     user_message = conn.execute(
-        """
-        INSERT INTO rpg_messages
-            (story_id, turn_number, role, content)
-        VALUES (%s, %s, 'user', %s)
-        RETURNING id, created_at
-        """,
+        "INSERT INTO rpg_messages "
+        "(story_id, turn_number, role, content) "
+        "VALUES (%s, %s, 'user', %s) "
+        "RETURNING id, created_at",
         (
             story["id"],
             turn_number,
@@ -214,13 +326,11 @@ def insert_new_messages(
     ).fetchone()
 
     assistant_message = conn.execute(
-        """
-        INSERT INTO rpg_messages
-            (story_id, turn_number, role, content,
-             choices, scene_data, metadata)
-        VALUES (%s, %s, 'assistant', %s, %s, %s, %s)
-        RETURNING id, created_at, is_bookmarked
-        """,
+        "INSERT INTO rpg_messages "
+        "(story_id, turn_number, role, content, "
+        "choices, scene_data, metadata) "
+        "VALUES (%s, %s, 'assistant', %s, %s, %s, %s) "
+        "RETURNING id, created_at, is_bookmarked",
         (
             story["id"],
             turn_number,
@@ -244,14 +354,36 @@ def update_story_state(
     snapshot: dict,
     turn_number: int,
     revision: int,
+    timeline_result=None,
 ) -> dict:
-    game_minutes = (
-        snapshot["game_minutes"] + scene.elapsed_minutes
+    if timeline_result is not None:
+        game_minutes = timeline_result["clock"]["game_minutes"]
+
+        world_state = dict(
+            timeline_result["world_state"]
+        )
+
+        world_settings = dict(
+            timeline_result["world_settings"]
+        )
+
+    else:
+        game_minutes = (
+            snapshot["game_minutes"]
+            + scene.elapsed_minutes
+        )
+
+        world_state = dict(
+            story.get("world_state") or {}
+        )
+
+        world_settings = dict(
+            story.get("world_settings") or {}
+        )
+
+    world_state["next_event"] = (
+        scene.next_event or None
     )
-
-    world_state = dict(story.get("world_state") or {})
-
-    world_state["next_event"] = scene.next_event or None
 
     world_state["minutes_to_event"] = (
         scene.minutes_to_event
@@ -260,22 +392,21 @@ def update_story_state(
     )
 
     row = conn.execute(
-        """
-        UPDATE rpg_stories
-        SET current_location = %s,
-            game_time = %s,
-            game_minutes = %s,
-            total_turns = %s,
-            revision = %s,
-            world_state = %s,
-            updated_at = NOW()
-        WHERE id = %s
-          AND revision = %s
-          AND deleted_at IS NULL
-        RETURNING id, title, revision,
-                  total_turns, current_location,
-                  game_time, game_minutes, updated_at
-        """,
+        "UPDATE rpg_stories SET "
+        "current_location = %s, "
+        "game_time = %s, "
+        "game_minutes = %s, "
+        "total_turns = %s, "
+        "revision = %s, "
+        "world_state = %s, "
+        "world_settings = %s, "
+        "updated_at = NOW() "
+        "WHERE id = %s "
+        "AND revision = %s "
+        "AND deleted_at IS NULL "
+        "RETURNING id, title, revision, "
+        "total_turns, current_location, "
+        "game_time, game_minutes, updated_at",
         (
             scene.location,
             scene.game_time,
@@ -283,6 +414,7 @@ def update_story_state(
             turn_number,
             revision,
             Jsonb(world_state),
+            Jsonb(world_settings),
             story["id"],
             story["revision"],
         ),
@@ -306,7 +438,6 @@ def save_generated_scene(
     preparation: dict,
     result,
 ) -> dict:
-    scene = result.scene
     snapshot = preparation["snapshot"]
 
     with db() as conn:
@@ -320,17 +451,18 @@ def save_generated_scene(
         revision = story["revision"] + 1
         regenerated = mode == "regenerate"
 
-        world_changes.process_world_changes(
+        timeline_result = game_timeline.process_game_timeline(
             conn=conn,
             story=story,
-            scene=scene,
+            scene=result.scene,
             snapshot=snapshot,
             regenerated=regenerated,
         )
 
-        if regenerated:
-            turn_number = story["total_turns"]
+        scene = timeline_result["scene"]
+        turn_number = timeline_result["turn_number"]
 
+        if regenerated:
             assistant = replace_last_scene(
                 conn,
                 story,
@@ -345,8 +477,6 @@ def save_generated_scene(
             }
 
         else:
-            turn_number = story["total_turns"] + 1
-
             messages = insert_new_messages(
                 conn,
                 story,
@@ -357,12 +487,10 @@ def save_generated_scene(
             )
 
             conn.execute(
-                """
-                UPDATE rpg_users
-                SET total_turns = total_turns + 1,
-                    updated_at = NOW()
-                WHERE telegram_id = %s
-                """,
+                "UPDATE rpg_users SET "
+                "total_turns = total_turns + 1, "
+                "updated_at = NOW() "
+                "WHERE telegram_id = %s",
                 (user_id,),
             )
 
@@ -373,6 +501,7 @@ def save_generated_scene(
             snapshot,
             turn_number,
             revision,
+            timeline_result=timeline_result,
         )
 
         if config.MEMORY_ENABLED:
@@ -399,6 +528,10 @@ def save_generated_scene(
             revision,
         )
 
+        public_timeline = game_timeline.public_game_timeline(
+            timeline_result
+        )
+
         response = {
             "request_id": str(request_id),
             "story_id": str(story_id),
@@ -409,6 +542,7 @@ def save_generated_scene(
             "regenerated": regenerated,
             "generation_attempts": result.attempts,
             "scene": scene.public_data(),
+            "timeline": public_timeline,
             "message_id": messages["assistant"]["id"],
             "user_message_id": (
                 messages["user"]["id"]
@@ -419,7 +553,9 @@ def save_generated_scene(
                 messages["assistant"]["created_at"].isoformat()
             ),
             "game_minutes": updated_story["game_minutes"],
-            "updated_at": updated_story["updated_at"].isoformat(),
+            "updated_at": (
+                updated_story["updated_at"].isoformat()
+            ),
         }
 
     return response
@@ -443,6 +579,7 @@ def finish_usage_safely(
                 output_tokens=result.output_tokens,
                 duration_ms=result.duration_ms,
             )
+
         else:
             usage.finish_generation(
                 usage_id,
@@ -491,6 +628,7 @@ def play_turn(
 
     story_id = validate_uuid(story_id)
     request_id = validate_uuid(request_id)
+
     action = validate_action(user_id, action)
 
     reservation = turns.reserve_turn(
@@ -513,6 +651,7 @@ def play_turn(
         }
 
     started = time.monotonic()
+
     usage_id = None
     result = None
 
@@ -662,13 +801,10 @@ def regenerate_game(
         )
 
         row = conn.execute(
-            """
-            SELECT content
-            FROM rpg_messages
-            WHERE story_id = %s
-              AND turn_number = %s
-              AND role = 'user'
-            """,
+            "SELECT content FROM rpg_messages "
+            "WHERE story_id = %s "
+            "AND turn_number = %s "
+            "AND role = 'user'",
             (
                 story["id"],
                 story["total_turns"],
@@ -690,3 +826,18 @@ def regenerate_game(
         expected_revision=expected_revision,
         mode="regenerate",
     )
+
+
+def get_game_engine_info():
+    return {
+        "version": GAME_ENGINE_VERSION,
+        "timeline_integration": TIMELINE_INTEGRATION_ENABLED,
+        "calendar": True,
+        "automatic_events": True,
+        "quest_expiration": True,
+        "regeneration": True,
+        "world_operations": len(
+            world_changes.get_supported_operations()
+        ),
+        "offline_time_progression": False,
+    }
