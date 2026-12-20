@@ -1,0 +1,221 @@
+name: RPG 4.0 — Stories and Chat Management API Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "api_core.py"
+      - "api_account.py"
+      - "api_account_test.py"
+      - "api_story_data.py"
+      - "api_stories.py"
+      - "api_stories_test.py"
+      - "api_app.py"
+      - "stories.py"
+      - "auth.py"
+      - "config.py"
+      - "database.py"
+      - "achievements.py"
+      - "achievement_catalog.py"
+      - "requirements.txt"
+      - ".github/workflows/api-stories-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-stories-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stories-api:
+    name: Stories, Chats, Bookmarks and Ownership
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      WEB_APP_URL: "https://example.com"
+      SERVER_URL: "https://example.com"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      TELEGRAM_AUTH_MAX_AGE: "3600"
+
+      REGISTRATION_OPEN: "false"
+      MAINTENANCE_MODE: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_CLOUD_SAVES: "true"
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check API syntax
+        run: |
+          python -m py_compile \
+            api_core.py \
+            api_account.py \
+            api_story_data.py \
+            api_stories.py \
+            api_app.py \
+            api_account_test.py \
+            api_stories_test.py
+
+      - name: Check story API configuration
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_stories
+          import api_story_data
+
+          info = api_stories.get_stories_api_info()
+          data = api_story_data.get_story_data_info()
+          application = api_app.get_application_api_info()
+
+          assert info["route_count"] == 12
+          assert info["creation"]
+          assert info["listing"]
+          assert info["search"]
+          assert info["rename"]
+          assert info["favorites"]
+          assert info["archive"]
+          assert info["trash"]
+          assert info["restore"]
+          assert info["permanent_delete"]
+          assert info["delete_confirmation"]
+          assert info["message_history"]
+          assert info["bookmarks"]
+          assert info["owner_validation"]
+          assert not info["client_owner_allowed"]
+
+          assert data["private_metadata_excluded"]
+          assert data["history_pagination"]
+          assert data["bookmark_pagination"]
+
+          assert application["game_routes"] >= 21
+          assert "account" in application["modules"]
+          assert "stories" in application["modules"]
+
+          print("Story API configuration verified")
+          print("Game API operations:", application["game_routes"])
+          PY
+
+      - name: Check registered story endpoints
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_stories
+
+          app = api_app.create_api_app()
+
+          routes = api_app.get_registered_api_routes(app)
+
+          registered = {
+              (method, route["path"])
+              for route in routes
+              for method in route["methods"]
+          }
+
+          for expected in api_stories.STORY_ROUTES:
+              assert expected in registered, expected
+
+          for method, path in sorted(registered):
+              print(method, path)
+
+          print("All story API operations registered")
+          PY
+
+      - name: Run stories and chat API tests
+        run: python api_stories_test.py
+
+      - name: Run account API regression tests
+        run: python api_account_test.py
+
+      - name: Run achievement regression tests
+        run: python achievements_test.py
+
+      - name: Run story branch regression tests
+        run: python branches_test.py
+
+      - name: Run independent world regression tests
+        run: python branches_integration_test.py
+
+      - name: Run manual savepoint regression tests
+        run: python savepoints_test.py
+
+      - name: Run restore regression tests
+        run: python restore_test.py
+
+      - name: Run recovery regression tests
+        run: python restore_recovery_test.py
+
+      - name: Run full game cycle regression tests
+        run: python game_test.py
+
+      - name: Story API checks completed
+        run: |
+          echo "Story creation verified"
+          echo "Story management verified"
+          echo "Archive and trash verified"
+          echo "Message history verified"
+          echo "Bookmarks verified"
+          echo "Ownership protection verified"
+          echo "Achievement integration verified"
+          echo "Regression tests completed"
