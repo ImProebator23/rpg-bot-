@@ -5,10 +5,15 @@ from api_account import (
     get_account_api_info,
 )
 
+from api_stories import (
+    register_story_routes,
+    get_stories_api_info,
+)
+
 from api_core import get_api_core_info
 
 
-APPLICATION_API_VERSION = 1
+APPLICATION_API_VERSION = 2
 
 
 def register_game_api(app):
@@ -16,10 +21,14 @@ def register_game_api(app):
         return app
 
     register_account_routes(app)
+    register_story_routes(app)
 
     app.extensions["rpg_game_api"] = {
         "version": APPLICATION_API_VERSION,
-        "modules": ["account"],
+        "modules": [
+            "account",
+            "stories",
+        ],
     }
 
     return app
@@ -53,20 +62,32 @@ def get_registered_api_routes(app):
 
     return sorted(
         routes,
-        key=lambda route: route["path"],
+        key=lambda route: (
+            route["path"],
+            route["endpoint"],
+        ),
     )
 
 
 def get_application_api_info():
     account = get_account_api_info()
+    stories = get_stories_api_info()
+
+    modules = {
+        "account": account,
+        "stories": stories,
+    }
+
+    total_routes = sum(
+        module["route_count"]
+        for module in modules.values()
+    )
 
     return {
         "version": APPLICATION_API_VERSION,
         "core": get_api_core_info(),
-        "modules": {
-            "account": account,
-        },
-        "game_routes": account["route_count"],
+        "modules": modules,
+        "game_routes": total_routes,
         "uses_existing_server": True,
         "telegram_authentication": True,
         "protected_routes": True,
