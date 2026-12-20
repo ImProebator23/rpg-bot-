@@ -10,10 +10,15 @@ from api_stories import (
     get_stories_api_info,
 )
 
+from api_game import (
+    register_game_routes,
+    get_game_api_info,
+)
+
 from api_core import get_api_core_info
 
 
-APPLICATION_API_VERSION = 2
+APPLICATION_API_VERSION = 3
 
 
 def register_game_api(app):
@@ -22,12 +27,14 @@ def register_game_api(app):
 
     register_account_routes(app)
     register_story_routes(app)
+    register_game_routes(app)
 
     app.extensions["rpg_game_api"] = {
         "version": APPLICATION_API_VERSION,
         "modules": [
             "account",
             "stories",
+            "game",
         ],
     }
 
@@ -72,10 +79,12 @@ def get_registered_api_routes(app):
 def get_application_api_info():
     account = get_account_api_info()
     stories = get_stories_api_info()
+    game = get_game_api_info()
 
     modules = {
         "account": account,
         "stories": stories,
+        "game": game,
     }
 
     total_routes = sum(
