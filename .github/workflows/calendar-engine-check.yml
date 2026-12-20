@@ -1,0 +1,267 @@
+name: RPG 4.0 — Calendar Engine Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - calendar_engine.py
+      - calendar_engine_test.py
+      - game_clock.py
+      - events.py
+      - quests.py
+      - timeline_changes.py
+      - timeline_ai_test.py
+      - extended_ai_test.py
+      - extended_changes_test.py
+      - extended_changes.py
+      - relationship_changes.py
+      - inventory_changes.py
+      - world_changes.py
+      - world_scene.py
+      - game.py
+      - scene.py
+      - stories.py
+      - memory.py
+      - gemini.py
+      - database.py
+      - config.py
+      - requirements.txt
+      - .github/workflows/calendar-engine-check.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calendar-engine:
+    name: Calendar Dates Time Events and Compatibility Tests
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_GAME_TIME: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            calendar_engine.py \
+            calendar_engine_test.py \
+            game_clock.py \
+            events.py \
+            quests.py \
+            timeline_changes.py \
+            timeline_ai_test.py \
+            extended_changes.py \
+            extended_changes_test.py \
+            extended_ai_test.py \
+            world_changes.py \
+            world_scene.py \
+            game.py \
+            stories.py \
+            gemini.py
+
+      - name: Check calendar engine imports
+        run: |
+          python - <<'PY'
+          import calendar_engine
+          import game_clock
+
+          info = calendar_engine.get_calendar_engine_info()
+
+          assert info["version"] == 1
+          assert info["minimum_year"] == 1
+          assert info["maximum_year"] == 9999
+          assert info["supports_leap_years"] is True
+          assert info["supports_event_countdown"] is True
+          assert info["advances_while_offline"] is False
+
+          print("Calendar engine imports: OK")
+          print("Calendar engine version:", info["version"])
+          PY
+
+      - name: Check historical starting date
+        run: |
+          python - <<'PY'
+          from datetime import datetime
+          import calendar_engine as calendar
+
+          start = calendar.extract_start_datetime(
+              "Начинай 1941 год, 22 июня, 03:45."
+          )
+
+          assert start == datetime(1941, 6, 22, 3, 45)
+
+          result = calendar.build_calendar_state(
+              start,
+              15,
+          )
+
+          current = result["current"]
+
+          assert current["year"] == 1941
+          assert current["month"] == 6
+          assert current["day"] == 22
+          assert current["time"] == "04:00"
+          assert current["weekday_number"] == 7
+
+          print("Historical calendar: OK")
+          print("Date:", current["formatted"])
+          print("Weekday:", current["weekday"])
+          print("Season:", current["season"])
+          print("Period:", current["period"])
+          PY
+
+      - name: Check calendar transitions
+        run: |
+          python - <<'PY'
+          from datetime import datetime
+          import calendar_engine as calendar
+
+          assert calendar.advance_calendar(
+              "2024-02-28T23:59",
+              1,
+          ) == datetime(2024, 2, 29, 0, 0)
+
+          assert calendar.advance_calendar(
+              "2099-12-31T23:59",
+              1,
+          ) == datetime(2100, 1, 1, 0, 0)
+
+          assert calendar.advance_calendar(
+              "2100-02-28T23:59",
+              1,
+          ) == datetime(2100, 3, 1, 0, 0)
+
+          print("Calendar transitions: OK")
+          PY
+
+      - name: Check supported world operations
+        run: |
+          python - <<'PY'
+          import world_changes
+          import world_scene
+          import extended_changes
+          import timeline_changes
+
+          operations = set(
+              world_changes.get_supported_operations()
+          )
+
+          schema_operations = set(
+              world_scene.WORLD_CHANGE_TYPES
+          )
+
+          assert operations == schema_operations
+          assert len(operations) == 20
+          assert world_changes.MAX_WORLD_CHANGES == 8
+
+          assert len(
+              extended_changes.EXTENDED_OPERATIONS
+          ) == 13
+
+          assert len(
+              timeline_changes.TIMELINE_OPERATIONS
+          ) == 5
+
+          print("Supported operations:", len(operations))
+          print("World operation compatibility: OK")
+          PY
+
+      - name: Run calendar engine tests
+        run: python calendar_engine_test.py
+
+      - name: Run existing timeline tests
+        run: python timeline_test.py
+
+      - name: Run existing game cycle tests
+        run: python game_test.py
+
+      - name: Run existing AI world tests
+        run: python world_ai_test.py
+
+      - name: Run existing AI timeline tests
+        run: python timeline_ai_test.py
+
+      - name: Run extended relationship and inventory tests
+        run: python extended_changes_test.py
+
+      - name: Run extended AI integration tests
+        run: python extended_ai_test.py
+
+      - name: Calendar engine verification completed
+        run: |
+          echo "Calendar engine: OK"
+          echo "Historical dates: OK"
+          echo "Leap years: OK"
+          echo "Time transitions: OK"
+          echo "Event countdown: OK"
+          echo "Legacy game compatibility: OK"
+          echo "Extended AI integration: OK"
+          echo "Calendar verification completed successfully."
