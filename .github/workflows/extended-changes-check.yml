@@ -1,0 +1,177 @@
+name: RPG 4.0 — Extended Relationships and Inventory Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+
+    paths:
+      - "relationship_changes.py"
+      - "inventory_changes.py"
+      - "extended_changes.py"
+      - "extended_changes_test.py"
+      - "relationships.py"
+      - "inventory.py"
+      - "characters.py"
+      - "world_changes.py"
+      - "world_scene.py"
+      - "database.py"
+      - "config.py"
+      - "requirements.txt"
+      - ".github/workflows/extended-changes-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extended-changes:
+    name: Extended Relationships Inventory and Rollback Tests
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+
+      FEATURE_INVENTORY: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_REGENERATION: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile \
+            relationship_changes.py \
+            inventory_changes.py \
+            extended_changes.py \
+            extended_changes_test.py \
+            relationships.py \
+            inventory.py \
+            characters.py
+
+      - name: Check extended operation definitions
+        run: |
+          python - <<'PY'
+          import extended_changes
+          import inventory_changes
+          import relationship_changes
+
+          result = extended_changes.get_extended_operations()
+
+          assert len(result["relationships"]) == 6
+          assert len(result["inventory"]) == 7
+          assert result["total"] == 13
+          assert result["max_changes"] == 8
+
+          assert len(
+              relationship_changes.METRICS
+          ) == 6
+
+          assert len(
+              inventory_changes.INVENTORY_OPERATIONS
+          ) == 7
+
+          assert "change_jealousy" in result["relationships"]
+          assert "change_affection" in result["relationships"]
+          assert "change_hostility" in result["relationships"]
+
+          assert "consume_item" in result["inventory"]
+          assert "repair_item" in result["inventory"]
+          assert "equip_item" in result["inventory"]
+
+          print("Relationship operations: 6")
+          print("Inventory operations: 7")
+          print("Total extended operations: 13")
+          print("Extended operation definitions: OK")
+          PY
+
+      - name: Run existing world systems tests
+        run: python world_test.py
+
+      - name: Run existing AI world tests
+        run: python world_ai_test.py
+
+      - name: Run existing AI timeline tests
+        run: python timeline_ai_test.py
+
+      - name: Run extended relationship and inventory tests
+        run: python extended_changes_test.py
+
+      - name: Extended systems check completed
+        run: |
+          echo "Trust changes: OK"
+          echo "Respect changes: OK"
+          echo "Sympathy changes: OK"
+          echo "Affection changes: OK"
+          echo "Hostility changes: OK"
+          echo "Jealousy changes: OK"
+          echo "Inventory quantities: OK"
+          echo "Money consumption: OK"
+          echo "Item durability: OK"
+          echo "Equipment changes: OK"
+          echo "Deleted item restoration: OK"
+          echo "Relationship restoration: OK"
+          echo "Story isolation: OK"
+          echo "Transaction rollback: OK"
+          echo "Extended RPG systems passed."
