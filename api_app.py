@@ -1,5 +1,7 @@
 from bot import create_app
 
+from api_core import get_api_core_info
+
 from api_account import (
     register_account_routes,
     get_account_api_info,
@@ -15,10 +17,13 @@ from api_game import (
     get_game_api_info,
 )
 
-from api_core import get_api_core_info
+from api_world import (
+    register_world_routes,
+    get_world_api_info,
+)
 
 
-APPLICATION_API_VERSION = 3
+APPLICATION_API_VERSION = 4
 
 
 def register_game_api(app):
@@ -28,6 +33,7 @@ def register_game_api(app):
     register_account_routes(app)
     register_story_routes(app)
     register_game_routes(app)
+    register_world_routes(app)
 
     app.extensions["rpg_game_api"] = {
         "version": APPLICATION_API_VERSION,
@@ -35,6 +41,7 @@ def register_game_api(app):
             "account",
             "stories",
             "game",
+            "world",
         ],
     }
 
@@ -43,9 +50,7 @@ def register_game_api(app):
 
 def create_api_app():
     app = create_app()
-
     register_game_api(app)
-
     return app
 
 
@@ -57,7 +62,8 @@ def get_registered_api_routes(app):
             continue
 
         methods = sorted(
-            method for method in rule.methods
+            method
+            for method in rule.methods
             if method not in {"HEAD", "OPTIONS"}
         )
 
@@ -77,17 +83,14 @@ def get_registered_api_routes(app):
 
 
 def get_application_api_info():
-    account = get_account_api_info()
-    stories = get_stories_api_info()
-    game = get_game_api_info()
-
     modules = {
-        "account": account,
-        "stories": stories,
-        "game": game,
+        "account": get_account_api_info(),
+        "stories": get_stories_api_info(),
+        "game": get_game_api_info(),
+        "world": get_world_api_info(),
     }
 
-    total_routes = sum(
+    route_count = sum(
         module["route_count"]
         for module in modules.values()
     )
@@ -96,7 +99,7 @@ def get_application_api_info():
         "version": APPLICATION_API_VERSION,
         "core": get_api_core_info(),
         "modules": modules,
-        "game_routes": total_routes,
+        "game_routes": route_count,
         "uses_existing_server": True,
         "telegram_authentication": True,
         "protected_routes": True,
