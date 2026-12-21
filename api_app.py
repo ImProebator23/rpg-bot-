@@ -47,8 +47,13 @@ from api_admin import (
     get_admin_api_info,
 )
 
+from api_admin_management import (
+    register_admin_management_routes,
+    get_admin_management_api_info,
+)
 
-APPLICATION_API_VERSION = 7
+
+APPLICATION_API_VERSION = 8
 
 API_MODULES = (
     (
@@ -98,6 +103,11 @@ ADMIN_MODULES = (
         "admin_dashboard",
         register_admin_routes,
         get_admin_api_info,
+    ),
+    (
+        "admin_management",
+        register_admin_management_routes,
+        get_admin_management_api_info,
     ),
 )
 
