@@ -1,0 +1,250 @@
+name: RPG 4.0 — Game World API Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+    paths:
+      - "api_world_data.py"
+      - "api_world.py"
+      - "api_world_test.py"
+      - "api_app.py"
+      - "api_core.py"
+      - "api_story_data.py"
+      - "api_game_data.py"
+      - "api_game.py"
+      - "characters.py"
+      - "relationships.py"
+      - "inventory.py"
+      - "quests.py"
+      - "events.py"
+      - "memory.py"
+      - "game_clock.py"
+      - "calendar_engine.py"
+      - "game_timeline.py"
+      - "game.py"
+      - "world_changes.py"
+      - "world_scene.py"
+      - "database.py"
+      - "config.py"
+      - "requirements.txt"
+      - ".github/workflows/api-world-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  world-api:
+    name: Characters, Relationships, Inventory and World API
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      PYTHONUNBUFFERED: "1"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      TELEGRAM_AUTH_MAX_AGE: "3600"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+      USER_DAILY_AI_LIMIT: "100"
+      AI_ACTION_COOLDOWN_SECONDS: "0"
+
+      REGISTRATION_OPEN: "false"
+      MAINTENANCE_MODE: "false"
+
+      FEATURE_CLOUD_SAVES: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_CUSTOM_ACTIONS: "true"
+      FEATURE_REGENERATION: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile api_world_data.py
+          python -m py_compile api_world.py
+          python -m py_compile api_world_test.py
+          python -m py_compile api_app.py
+          python -m py_compile api_core.py
+          python -m py_compile api_game.py
+          python -m py_compile api_game_data.py
+
+      - name: Check World API registration
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_world
+          import api_world_data
+
+          app = api_app.create_api_app()
+
+          info = api_app.get_application_api_info()
+          world = api_world.get_world_api_info()
+          data = api_world_data.get_world_data_info()
+
+          assert info["version"] >= 4
+          assert info["game_routes"] >= 35
+          assert "world" in info["modules"]
+
+          assert world["route_count"] == 8
+          assert world["relationship_metrics"] == 6
+          assert world["read_only"] is True
+          assert world["ownership_required"] is True
+          assert world["client_world_changes_allowed"] is False
+
+          assert data["owner_validation"] is True
+          assert data["pagination"] is True
+          assert data["calendar_support"] is True
+          assert data["private_ai_context"] is False
+          assert data["private_undo_journals"] is False
+
+          routes = api_app.get_registered_api_routes(app)
+
+          for method, path in api_world.WORLD_ROUTES:
+              assert any(
+                  route["path"] == path
+                  and method in route["methods"]
+                  for route in routes
+              ), f"Missing route: {method} {path}"
+
+          print("Application API version:", info["version"])
+          print("Total game API routes:", info["game_routes"])
+          print("World API routes:", world["route_count"])
+          print("Relationship metrics:", world["relationship_metrics"])
+
+          for method, path in api_world.WORLD_ROUTES:
+              print(method, path)
+
+          print("World API registration: OK")
+          PY
+
+      - name: Test Game World API
+        run: python api_world_test.py
+
+      - name: Test Game Chat and AI API
+        run: python api_game_test.py
+
+      - name: Test Stories API
+        run: python api_stories_test.py
+
+      - name: Test Secure Account API
+        run: python api_account_test.py
+
+      - name: Test Characters and Inventory
+        run: python world_test.py
+
+      - name: Test AI World Integration
+        run: python world_ai_test.py
+
+      - name: Test Extended Relationships and Inventory
+        run: python extended_changes_test.py
+
+      - name: Test Extended AI Changes
+        run: python extended_ai_test.py
+
+      - name: Test Quests and Events
+        run: python timeline_test.py
+
+      - name: Test AI Timeline
+        run: python timeline_ai_test.py
+
+      - name: Test Calendar Engine
+        run: python calendar_engine_test.py
+
+      - name: Test Timeline Effects
+        run: python timeline_effects_test.py
+
+      - name: Test Game Timeline Integration
+        run: python game_timeline_test.py
+
+      - name: Test Full Game Calendar
+        run: python game_calendar_test.py
+
+      - name: Test Achievements
+        run: python achievements_test.py
+
+      - name: Test Manual Savepoints
+        run: python savepoints_test.py
+
+      - name: Test Restore and Recovery
+        run: |
+          python restore_test.py
+          python restore_recovery_test.py
+
+      - name: Test Alternative Story Branches
+        run: |
+          python branches_test.py
+          python branches_integration_test.py
+
+      - name: World API verification completed
+        run: |
+          echo "Game World API checks passed."
+          echo "Characters and character cards: OK"
+          echo "Relationships and six metrics: OK"
+          echo "Inventory and equipment: OK"
+          echo "Quests and deadlines: OK"
+          echo "Events and countdowns: OK"
+          echo "Memories: OK"
+          echo "Game calendar: OK"
+          echo "Ownership and privacy checks: OK"
+          echo "Previous API regression checks: OK"
