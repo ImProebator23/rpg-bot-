@@ -22,8 +22,18 @@ from api_world import (
     get_world_api_info,
 )
 
+from api_savepoints import (
+    register_savepoint_routes,
+    get_savepoints_api_info,
+)
 
-APPLICATION_API_VERSION = 4
+from api_branches import (
+    register_branch_routes,
+    get_branches_api_info,
+)
+
+
+APPLICATION_API_VERSION = 5
 
 
 def register_game_api(app):
@@ -34,6 +44,8 @@ def register_game_api(app):
     register_story_routes(app)
     register_game_routes(app)
     register_world_routes(app)
+    register_savepoint_routes(app)
+    register_branch_routes(app)
 
     app.extensions["rpg_game_api"] = {
         "version": APPLICATION_API_VERSION,
@@ -42,6 +54,8 @@ def register_game_api(app):
             "stories",
             "game",
             "world",
+            "savepoints",
+            "branches",
         ],
     }
 
@@ -88,6 +102,8 @@ def get_application_api_info():
         "stories": get_stories_api_info(),
         "game": get_game_api_info(),
         "world": get_world_api_info(),
+        "savepoints": get_savepoints_api_info(),
+        "branches": get_branches_api_info(),
     }
 
     route_count = sum(
