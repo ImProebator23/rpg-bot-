@@ -1,0 +1,261 @@
+name: RPG 4.0 — Savepoints and Branches API Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+
+    paths:
+      - "api_savepoints.py"
+      - "api_branches.py"
+      - "api_savepoints_test.py"
+      - "api_app.py"
+      - "api_core.py"
+      - "api_story_data.py"
+      - "api_world_test.py"
+      - "api_game_data.py"
+      - "savepoints.py"
+      - "savepoint_restore.py"
+      - "restore_storage.py"
+      - "story_branches.py"
+      - "branch_storage.py"
+      - "stories.py"
+      - "database.py"
+      - "config.py"
+      - "requirements.txt"
+      - ".github/workflows/api-savepoints-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  savepoints-api:
+    name: Savepoints, Recovery and Alternative Branches API
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      PYTHONUNBUFFERED: "1"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      TELEGRAM_AUTH_MAX_AGE: "3600"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+      USER_DAILY_AI_LIMIT: "100"
+      AI_ACTION_COOLDOWN_SECONDS: "0"
+
+      REGISTRATION_OPEN: "false"
+      MAINTENANCE_MODE: "false"
+
+      FEATURE_CLOUD_SAVES: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_CUSTOM_ACTIONS: "true"
+      FEATURE_REGENERATION: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile api_savepoints.py
+          python -m py_compile api_branches.py
+          python -m py_compile api_savepoints_test.py
+          python -m py_compile api_app.py
+          python -m py_compile savepoints.py
+          python -m py_compile savepoint_restore.py
+          python -m py_compile restore_storage.py
+          python -m py_compile story_branches.py
+          python -m py_compile branch_storage.py
+
+      - name: Check API registration and permissions
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_savepoints
+          import api_branches
+
+          app = api_app.create_api_app()
+
+          info = api_app.get_application_api_info()
+          saves = api_savepoints.get_savepoints_api_info()
+          branches = api_branches.get_branches_api_info()
+
+          assert info["version"] >= 5
+          assert info["game_routes"] >= 48
+
+          for module in (
+              "account",
+              "stories",
+              "game",
+              "world",
+              "savepoints",
+              "branches",
+          ):
+              assert module in info["modules"]
+
+          assert saves["route_count"] == 9
+          assert saves["restore_enabled"] is True
+          assert saves["automatic_backup"] is True
+          assert saves["undo_last_restore"] is True
+          assert saves["confirmation_required"] is True
+          assert saves["revision_validation"] is True
+          assert saves["owner_validation"] is True
+          assert saves["client_snapshots_allowed"] is False
+          assert saves["private_snapshots_exposed"] is False
+
+          assert branches["route_count"] == 4
+          assert branches["preview_enabled"] is True
+          assert branches["nested_branches"] is True
+          assert branches["independent_progress"] is True
+          assert branches["preserve_original"] is True
+          assert branches["owner_validation"] is True
+          assert branches["uses_ai_generation"] is False
+          assert branches["client_snapshots_allowed"] is False
+
+          routes = api_app.get_registered_api_routes(app)
+
+          expected = (
+              api_savepoints.SAVEPOINT_ROUTES
+              + api_branches.BRANCH_ROUTES
+          )
+
+          for method, path in expected:
+              assert any(
+                  route["path"] == path
+                  and method in route["methods"]
+                  for route in routes
+              ), f"Missing route: {method} {path}"
+
+              print(method, path)
+
+          print("Application API version:", info["version"])
+          print("Total game API routes:", info["game_routes"])
+          print("Savepoint API routes:", saves["route_count"])
+          print("Branch API routes:", branches["route_count"])
+          print("API registration and permissions: OK")
+          PY
+
+      - name: Test Savepoints and Branches API
+        run: python api_savepoints_test.py
+
+      - name: Test Game World API
+        run: python api_world_test.py
+
+      - name: Test Game Chat and AI API
+        run: python api_game_test.py
+
+      - name: Test Stories and Chat Management API
+        run: python api_stories_test.py
+
+      - name: Test Secure Account API
+        run: python api_account_test.py
+
+      - name: Test Manual Savepoints
+        run: python savepoints_test.py
+
+      - name: Test Savepoint Restore
+        run: python restore_test.py
+
+      - name: Test Automatic Recovery
+        run: python restore_recovery_test.py
+
+      - name: Test Alternative Story Branches
+        run: python branches_test.py
+
+      - name: Test Branches Integration
+        run: python branches_integration_test.py
+
+      - name: Test Achievements
+        run: python achievements_test.py
+
+      - name: Test Full Game Cycle
+        run: python game_test.py
+
+      - name: Test Game Calendar Integration
+        run: python game_calendar_test.py
+
+      - name: Test AI World Integration
+        run: python world_ai_test.py
+
+      - name: Test Extended AI World Changes
+        run: python extended_ai_test.py
+
+      - name: Test Timeline Integration
+        run: python timeline_ai_test.py
+
+      - name: Test Timeline Effects
+        run: python timeline_effects_test.py
+
+      - name: Verification completed
+        run: |
+          echo "Savepoints and Branches API checks passed."
+          echo "Manual savepoints: OK"
+          echo "Savepoint rename and delete: OK"
+          echo "Restore preview: OK"
+          echo "World restoration: OK"
+          echo "Automatic recovery: OK"
+          echo "Alternative branches: OK"
+          echo "Independent story progress: OK"
+          echo "Nested branches and family: OK"
+          echo "Ownership protection: OK"
+          echo "Private snapshot protection: OK"
+          echo "Previous API regression checks: OK"
