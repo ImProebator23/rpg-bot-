@@ -1,0 +1,323 @@
+name: RPG 4.0 — Complete Administration Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+
+    paths:
+      - "admin_*.py"
+      - "api_admin*.py"
+      - "api_app.py"
+      - "api_core.py"
+      - "api_account_test.py"
+      - "auth.py"
+      - "config.py"
+      - "database.py"
+      - "telegram_bot.py"
+      - "requirements.txt"
+      - ".github/workflows/admin-operations-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  administration:
+    name: ${{ matrix.title }}
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        include:
+          - suite: operations
+            title: Server Controls and Telegram Broadcasts
+
+          - suite: management
+            title: Player Management and Invitations
+
+          - suite: dashboard
+            title: Admin Dashboard and Security
+
+          - suite: regression
+            title: Complete Game API Regression
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      PYTHONUNBUFFERED: "1"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      TELEGRAM_AUTH_MAX_AGE: "3600"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+      USER_DAILY_AI_LIMIT: "100"
+      AI_ACTION_COOLDOWN_SECONDS: "0"
+
+      API_RATE_LIMIT_PER_MINUTE: "300"
+      ADMIN_RATE_LIMIT_PER_MINUTE: "1000"
+
+      REGISTRATION_OPEN: "false"
+      MAINTENANCE_MODE: "false"
+
+      FEATURE_CLOUD_SAVES: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_CUSTOM_ACTIONS: "true"
+      FEATURE_REGENERATION: "true"
+      FEATURE_EXPORT: "true"
+      FEATURE_IMPORT: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Verify isolated PostgreSQL environment
+        run: |
+          python - <<'PY'
+          import os
+
+          from urllib.parse import urlsplit
+
+          database = urlsplit(os.environ["DATABASE_URL"])
+
+          assert os.environ["GITHUB_ACTIONS"] == "true"
+          assert os.environ["RPG_TEST_MODE"] == "true"
+
+          assert database.scheme == "postgresql"
+          assert database.hostname == "127.0.0.1"
+          assert database.port == 5432
+          assert database.username == "rpg_test"
+          assert database.password == "local_test_password"
+          assert database.path == "/rpg_test_db"
+
+          assert not database.query
+          assert not database.fragment
+
+          print("Isolated PostgreSQL environment: OK")
+          PY
+
+      - name: Check all Python files
+        run: |
+          python - <<'PY'
+          import pathlib
+          import py_compile
+
+          files = sorted(pathlib.Path(".").glob("*.py"))
+
+          assert files
+
+          for path in files:
+              py_compile.compile(
+                  str(path),
+                  doraise=True,
+              )
+
+              print("OK:", path)
+
+          print("Total Python files:", len(files))
+          PY
+
+      - name: Verify all Game and Admin API routes
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_admin
+          import api_admin_management
+          import api_admin_operations
+          import admin_operations
+
+          app = api_app.create_api_app()
+
+          info = api_app.get_application_api_info()
+
+          assert info["version"] >= 9
+          assert info["game_routes"] >= 54
+          assert info["admin_routes"] >= 25
+          assert info["total_routes"] >= 79
+
+          assert info["module_count"] >= 8
+          assert info["admin_module_count"] >= 3
+
+          assert "admin_dashboard" in info["admin_modules"]
+          assert "admin_management" in info["admin_modules"]
+          assert "admin_operations" in info["admin_modules"]
+
+          operations = (
+              api_admin_operations.get_admin_operations_api_info()
+          )
+
+          features = admin_operations.get_operations_info()
+
+          assert operations["route_count"] == 9
+          assert operations["admin_only"] is True
+          assert operations["server_side_authorization"] is True
+          assert operations["broadcast_confirmation"] is True
+          assert operations["opt_in_only"] is True
+          assert operations["credentials_exposed"] is False
+
+          assert features["maintenance_control"] is True
+          assert features["registration_control"] is True
+          assert features["broadcast_preview"] is True
+          assert features["broadcast_cancellation"] is True
+          assert features["recipient_recheck"] is True
+          assert features["delivery_reservation"] is True
+
+          routes = api_app.get_registered_api_routes(app)
+
+          expected = (
+              api_admin.ADMIN_ROUTES
+              + api_admin_management.MANAGEMENT_ROUTES
+              + api_admin_operations.OPERATIONS_ROUTES
+          )
+
+          for method, path in expected:
+              assert any(
+                  route["path"] == path
+                  and method in route["methods"]
+                  for route in routes
+              ), f"Missing route: {method} {path}"
+
+              print(method, path)
+
+          actual = set()
+
+          for route in routes:
+              for method in route["methods"]:
+                  key = (method, route["path"])
+
+                  assert key not in actual, (
+                      f"Duplicate API route: {key}"
+                  )
+
+                  actual.add(key)
+
+          print("Game routes:", info["game_routes"])
+          print("Admin routes:", info["admin_routes"])
+          print("Total routes:", info["total_routes"])
+          print("API registration: OK")
+          PY
+
+      - name: Test Server Controls and Telegram Broadcasts
+        if: matrix.suite == 'operations'
+        run: python api_admin_operations_test.py
+
+      - name: Test Player Management and Invite Security
+        if: matrix.suite == 'management'
+        run: python api_admin_management_test.py
+
+      - name: Test Admin Dashboard and Security
+        if: matrix.suite == 'dashboard'
+        run: python api_admin_test.py
+
+      - name: Test Secure Account API
+        if: matrix.suite == 'regression'
+        run: python api_account_test.py
+
+      - name: Test Settings and Export API
+        if: matrix.suite == 'regression'
+        run: python api_settings_test.py
+
+      - name: Test Stories API
+        if: matrix.suite == 'regression'
+        run: python api_stories_test.py
+
+      - name: Test Game Chat and AI API
+        if: matrix.suite == 'regression'
+        run: python api_game_test.py
+
+      - name: Test Game World API
+        if: matrix.suite == 'regression'
+        run: python api_world_test.py
+
+      - name: Test Savepoints and Branches API
+        if: matrix.suite == 'regression'
+        run: python api_savepoints_test.py
+
+      - name: Test Achievements
+        if: matrix.suite == 'regression'
+        run: python achievements_test.py
+
+      - name: Test Manual Savepoints
+        if: matrix.suite == 'regression'
+        run: python savepoints_test.py
+
+      - name: Test Alternative Story Branches
+        if: matrix.suite == 'regression'
+        run: python branches_test.py
+
+      - name: Test Full Game Cycle
+        if: matrix.suite == 'regression'
+        run: python game_test.py
+
+      - name: Test Game Calendar
+        if: matrix.suite == 'regression'
+        run: python game_calendar_test.py
+
+      - name: Verification completed
+        run: |
+          echo "=========================================="
+          echo "PATH RPG 4.0 - COMPLETE ADMINISTRATION"
+          echo "=========================================="
+          echo "Test suite: ${{ matrix.suite }}"
+          echo "Isolated PostgreSQL: OK"
+          echo "API registration: OK"
+          echo "Selected test suite completed successfully."
+          echo "=========================================="
