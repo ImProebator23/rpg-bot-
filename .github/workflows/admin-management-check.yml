@@ -1,0 +1,238 @@
+name: RPG 4.0 — Admin Management and Invites Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+
+    paths:
+      - "admin_management.py"
+      - "api_admin_management.py"
+      - "api_admin_management_test.py"
+      - "admin_dashboard.py"
+      - "api_admin.py"
+      - "api_app.py"
+      - "api_core.py"
+      - "auth.py"
+      - "config.py"
+      - "database.py"
+      - "requirements.txt"
+      - ".github/workflows/admin-management-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  admin-management:
+    name: Player Management, Blocking and Invite Security
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      PYTHONUNBUFFERED: "1"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      TELEGRAM_AUTH_MAX_AGE: "3600"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+      USER_DAILY_AI_LIMIT: "100"
+      AI_ACTION_COOLDOWN_SECONDS: "0"
+
+      API_RATE_LIMIT_PER_MINUTE: "300"
+      ADMIN_RATE_LIMIT_PER_MINUTE: "1000"
+
+      REGISTRATION_OPEN: "false"
+      MAINTENANCE_MODE: "false"
+
+      FEATURE_CLOUD_SAVES: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_CUSTOM_ACTIONS: "true"
+      FEATURE_REGENERATION: "true"
+      FEATURE_EXPORT: "true"
+      FEATURE_IMPORT: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile admin_management.py
+          python -m py_compile api_admin_management.py
+          python -m py_compile api_admin_management_test.py
+          python -m py_compile admin_dashboard.py
+          python -m py_compile api_admin.py
+          python -m py_compile api_app.py
+          python -m py_compile auth.py
+
+      - name: Check administrative API registration
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_admin
+          import api_admin_management
+          import admin_management
+
+          app = api_app.create_api_app()
+
+          info = api_app.get_application_api_info()
+          dashboard = api_admin.get_admin_api_info()
+          management = api_admin_management.get_admin_management_api_info()
+          features = admin_management.get_management_info()
+
+          assert info["version"] >= 8
+          assert info["game_routes"] >= 54
+          assert info["admin_routes"] >= 16
+          assert info["total_routes"] >= 70
+
+          assert "admin_dashboard" in info["admin_modules"]
+          assert "admin_management" in info["admin_modules"]
+
+          assert dashboard["route_count"] == 6
+          assert management["route_count"] == 10
+          assert management["admin_only"] is True
+          assert management["confirmation_required"] is True
+          assert management["server_side_authorization"] is True
+          assert management["admin_self_protection"] is True
+          assert management["invite_hashes_exposed"] is False
+
+          assert features["invite_creation"] is True
+          assert features["invite_revocation"] is True
+          assert features["temporary_blocks"] is True
+          assert features["permanent_blocks"] is True
+          assert features["stories_preserved"] is True
+
+          routes = api_app.get_registered_api_routes(app)
+
+          for method, path in api_admin_management.MANAGEMENT_ROUTES:
+              assert any(
+                  route["path"] == path
+                  and method in route["methods"]
+                  for route in routes
+              ), f"Missing route: {method} {path}"
+
+              print(method, path)
+
+          print("Game API routes:", info["game_routes"])
+          print("Admin API routes:", info["admin_routes"])
+          print("Total API routes:", info["total_routes"])
+          print("Admin management registration: OK")
+          PY
+
+      - name: Test Player Management and Invite Security
+        run: python api_admin_management_test.py
+
+      - name: Test Admin Dashboard and Security
+        run: python api_admin_test.py
+
+      - name: Test Secure Account API
+        run: python api_account_test.py
+
+      - name: Test Settings and Export API
+        run: python api_settings_test.py
+
+      - name: Test Stories API
+        run: python api_stories_test.py
+
+      - name: Test Game Chat and AI API
+        run: python api_game_test.py
+
+      - name: Test Game World API
+        run: python api_world_test.py
+
+      - name: Test Savepoints and Branches API
+        run: python api_savepoints_test.py
+
+      - name: Test Achievements
+        run: python achievements_test.py
+
+      - name: Test Manual Savepoints
+        run: python savepoints_test.py
+
+      - name: Test Alternative Story Branches
+        run: python branches_test.py
+
+      - name: Test Full Game Cycle
+        run: python game_test.py
+
+      - name: Test Game Calendar
+        run: python game_calendar_test.py
+
+      - name: Verification completed
+        run: |
+          echo "=========================================="
+          echo "PATH RPG 4.0 - ADMIN MANAGEMENT"
+          echo "=========================================="
+          echo "Administrative permissions: OK"
+          echo "Manual access grants: OK"
+          echo "Access revocation: OK"
+          echo "Permanent player blocks: OK"
+          echo "Temporary player blocks: OK"
+          echo "Player unblocking: OK"
+          echo "Administrator self-protection: OK"
+          echo "Single-use invitations: OK"
+          echo "Multi-use invitations: OK"
+          echo "Invitation activation history: OK"
+          echo "Invitation revocation: OK"
+          echo "Invitation privacy: OK"
+          echo "Database rollback protection: OK"
+          echo "Previous API regression checks: OK"
+          echo "=========================================="
