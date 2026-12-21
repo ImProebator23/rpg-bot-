@@ -11,6 +11,8 @@ on:
       - "api_admin_management_test.py"
       - "admin_dashboard.py"
       - "api_admin.py"
+      - "api_admin_test.py"
+      - "api_account_test.py"
       - "api_app.py"
       - "api_core.py"
       - "auth.py"
@@ -23,6 +25,53 @@ on:
 
 permissions:
   contents: read
+
+env:
+  RPG_TEST_MODE: "true"
+  PYTHONUNBUFFERED: "1"
+
+  BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+  ADMIN_ID: "123456789"
+
+  DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+  SERVER_URL: "https://example.com"
+  WEB_APP_URL: "https://example.com"
+
+  WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef"
+
+  TELEGRAM_WEBHOOK_ENABLED: "false"
+  TELEGRAM_AUTH_MAX_AGE: "3600"
+
+  GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+  GEMINI_MODEL: "test-model"
+
+  AI_ENABLED: "true"
+  MEMORY_ENABLED: "true"
+
+  GLOBAL_DAILY_AI_LIMIT: "1000"
+  USER_DAILY_AI_LIMIT: "100"
+  AI_ACTION_COOLDOWN_SECONDS: "0"
+
+  API_RATE_LIMIT_PER_MINUTE: "300"
+  ADMIN_RATE_LIMIT_PER_MINUTE: "1000"
+
+  REGISTRATION_OPEN: "false"
+  MAINTENANCE_MODE: "false"
+
+  FEATURE_CLOUD_SAVES: "true"
+  FEATURE_CHARACTERS: "true"
+  FEATURE_RELATIONSHIPS: "true"
+  FEATURE_INVENTORY: "true"
+  FEATURE_QUESTS: "true"
+  FEATURE_GAME_TIME: "true"
+  FEATURE_ACHIEVEMENTS: "true"
+  FEATURE_SAVEPOINTS: "true"
+  FEATURE_STORY_BRANCHES: "true"
+  FEATURE_CUSTOM_ACTIONS: "true"
+  FEATURE_REGENERATION: "true"
+  FEATURE_EXPORT: "true"
+  FEATURE_IMPORT: "true"
 
 jobs:
   admin-management:
@@ -50,53 +99,6 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
-    env:
-      RPG_TEST_MODE: "true"
-      PYTHONUNBUFFERED: "1"
-
-      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
-      ADMIN_ID: "123456789"
-
-      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
-
-      SERVER_URL: "https://example.com"
-      WEB_APP_URL: "https://example.com"
-
-      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef"
-
-      TELEGRAM_WEBHOOK_ENABLED: "false"
-      TELEGRAM_AUTH_MAX_AGE: "3600"
-
-      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
-      GEMINI_MODEL: "test-model"
-
-      AI_ENABLED: "true"
-      MEMORY_ENABLED: "true"
-
-      GLOBAL_DAILY_AI_LIMIT: "1000"
-      USER_DAILY_AI_LIMIT: "100"
-      AI_ACTION_COOLDOWN_SECONDS: "0"
-
-      API_RATE_LIMIT_PER_MINUTE: "300"
-      ADMIN_RATE_LIMIT_PER_MINUTE: "1000"
-
-      REGISTRATION_OPEN: "false"
-      MAINTENANCE_MODE: "false"
-
-      FEATURE_CLOUD_SAVES: "true"
-      FEATURE_CHARACTERS: "true"
-      FEATURE_RELATIONSHIPS: "true"
-      FEATURE_INVENTORY: "true"
-      FEATURE_QUESTS: "true"
-      FEATURE_GAME_TIME: "true"
-      FEATURE_ACHIEVEMENTS: "true"
-      FEATURE_SAVEPOINTS: "true"
-      FEATURE_STORY_BRANCHES: "true"
-      FEATURE_CUSTOM_ACTIONS: "true"
-      FEATURE_REGENERATION: "true"
-      FEATURE_EXPORT: "true"
-      FEATURE_IMPORT: "true"
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -121,6 +123,7 @@ jobs:
           python -m py_compile admin_dashboard.py
           python -m py_compile api_admin.py
           python -m py_compile api_app.py
+          python -m py_compile api_core.py
           python -m py_compile auth.py
 
       - name: Check administrative API registration
@@ -180,6 +183,101 @@ jobs:
       - name: Test Player Management and Invite Security
         run: python api_admin_management_test.py
 
+      - name: Management verification completed
+        run: |
+          echo "=========================================="
+          echo "PATH RPG 4.0 - ADMIN MANAGEMENT"
+          echo "=========================================="
+          echo "Administrative permissions: OK"
+          echo "Manual access grants: OK"
+          echo "Access revocation: OK"
+          echo "Permanent player blocks: OK"
+          echo "Temporary player blocks: OK"
+          echo "Player unblocking: OK"
+          echo "Administrator self-protection: OK"
+          echo "Single-use invitations: OK"
+          echo "Multi-use invitations: OK"
+          echo "Invitation activation history: OK"
+          echo "Invitation revocation: OK"
+          echo "Invitation privacy: OK"
+          echo "Database rollback protection: OK"
+          echo "=========================================="
+
+  admin-regression:
+    name: Admin Dashboard and Full API Regression
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check regression test syntax
+        run: |
+          python -m py_compile api_admin_test.py
+          python -m py_compile api_account_test.py
+          python -m py_compile api_settings_test.py
+          python -m py_compile api_stories_test.py
+          python -m py_compile api_game_test.py
+          python -m py_compile api_world_test.py
+          python -m py_compile api_savepoints_test.py
+
+      - name: Verify isolated test database
+        run: |
+          python - <<'PY'
+          import os
+
+          from urllib.parse import urlsplit
+
+          url = urlsplit(os.environ["DATABASE_URL"])
+
+          assert os.environ["GITHUB_ACTIONS"] == "true"
+          assert os.environ["RPG_TEST_MODE"] == "true"
+
+          assert url.scheme == "postgresql"
+          assert url.hostname == "127.0.0.1"
+          assert url.port == 5432
+          assert url.username == "rpg_test"
+          assert url.password == "local_test_password"
+          assert url.path == "/rpg_test_db"
+          assert not url.query
+          assert not url.fragment
+
+          print("Isolated PostgreSQL test database: OK")
+          PY
+
       - name: Test Admin Dashboard and Security
         run: python api_admin_test.py
 
@@ -216,23 +314,21 @@ jobs:
       - name: Test Game Calendar
         run: python game_calendar_test.py
 
-      - name: Verification completed
+      - name: Regression verification completed
         run: |
           echo "=========================================="
-          echo "PATH RPG 4.0 - ADMIN MANAGEMENT"
+          echo "PATH RPG 4.0 - API REGRESSION"
           echo "=========================================="
-          echo "Administrative permissions: OK"
-          echo "Manual access grants: OK"
-          echo "Access revocation: OK"
-          echo "Permanent player blocks: OK"
-          echo "Temporary player blocks: OK"
-          echo "Player unblocking: OK"
-          echo "Administrator self-protection: OK"
-          echo "Single-use invitations: OK"
-          echo "Multi-use invitations: OK"
-          echo "Invitation activation history: OK"
-          echo "Invitation revocation: OK"
-          echo "Invitation privacy: OK"
-          echo "Database rollback protection: OK"
-          echo "Previous API regression checks: OK"
+          echo "Isolated test database: OK"
+          echo "Admin dashboard security: OK"
+          echo "Account API: OK"
+          echo "Settings and export API: OK"
+          echo "Stories API: OK"
+          echo "Game chat and AI API: OK"
+          echo "Game world API: OK"
+          echo "Savepoints API: OK"
+          echo "Alternative branches API: OK"
+          echo "Achievements: OK"
+          echo "Full game cycle: OK"
+          echo "Game calendar: OK"
           echo "=========================================="
