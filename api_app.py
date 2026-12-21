@@ -42,8 +42,13 @@ from api_export import (
     get_export_api_info,
 )
 
+from api_admin import (
+    register_admin_routes,
+    get_admin_api_info,
+)
 
-APPLICATION_API_VERSION = 6
+
+APPLICATION_API_VERSION = 7
 
 API_MODULES = (
     (
@@ -88,20 +93,34 @@ API_MODULES = (
     ),
 )
 
+ADMIN_MODULES = (
+    (
+        "admin_dashboard",
+        register_admin_routes,
+        get_admin_api_info,
+    ),
+)
+
 
 def register_game_api(app):
     if app.extensions.get("rpg_game_api"):
         return app
 
     registered = []
+    registered_admin = []
 
     for name, register, _ in API_MODULES:
         register(app)
         registered.append(name)
 
+    for name, register, _ in ADMIN_MODULES:
+        register(app)
+        registered_admin.append(name)
+
     app.extensions["rpg_game_api"] = {
         "version": APPLICATION_API_VERSION,
         "modules": registered,
+        "admin_modules": registered_admin,
     }
 
     return app
@@ -147,19 +166,34 @@ def get_application_api_info():
         for name, _, get_info in API_MODULES
     }
 
-    route_count = sum(
+    admin_modules = {
+        name: get_info()
+        for name, _, get_info in ADMIN_MODULES
+    }
+
+    game_routes = sum(
         module["route_count"]
         for module in modules.values()
+    )
+
+    admin_routes = sum(
+        module["route_count"]
+        for module in admin_modules.values()
     )
 
     return {
         "version": APPLICATION_API_VERSION,
         "core": get_api_core_info(),
         "modules": modules,
+        "admin_modules": admin_modules,
         "module_count": len(modules),
-        "game_routes": route_count,
+        "admin_module_count": len(admin_modules),
+        "game_routes": game_routes,
+        "admin_routes": admin_routes,
+        "total_routes": game_routes + admin_routes,
         "uses_existing_server": True,
         "telegram_authentication": True,
         "protected_routes": True,
         "server_side_permissions": True,
+        "admin_authorization": True,
     }
