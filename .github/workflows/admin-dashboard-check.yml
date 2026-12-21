@@ -1,0 +1,228 @@
+name: RPG 4.0 — Admin Dashboard and Security Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+
+    paths:
+      - "admin_dashboard.py"
+      - "api_admin.py"
+      - "api_admin_test.py"
+      - "api_app.py"
+      - "api_core.py"
+      - "api_account_test.py"
+      - "auth.py"
+      - "config.py"
+      - "database.py"
+      - "requirements.txt"
+      - ".github/workflows/admin-dashboard-check.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  admin-dashboard:
+    name: Admin Dashboard, Statistics and Security
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+
+        env:
+          POSTGRES_USER: rpg_test
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: rpg_test_db
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U rpg_test -d rpg_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RPG_TEST_MODE: "true"
+      PYTHONUNBUFFERED: "1"
+
+      BOT_TOKEN: "123456789:LOCAL_TEST_TOKEN_NOT_REAL"
+      ADMIN_ID: "123456789"
+
+      DATABASE_URL: "postgresql://rpg_test:local_test_password@127.0.0.1:5432/rpg_test_db"
+
+      SERVER_URL: "https://example.com"
+      WEB_APP_URL: "https://example.com"
+
+      WEBHOOK_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      TELEGRAM_WEBHOOK_ENABLED: "false"
+      TELEGRAM_AUTH_MAX_AGE: "3600"
+
+      GEMINI_API_KEY: "LOCAL_TEST_KEY_NOT_REAL"
+      GEMINI_MODEL: "test-model"
+
+      AI_ENABLED: "true"
+      MEMORY_ENABLED: "true"
+
+      GLOBAL_DAILY_AI_LIMIT: "1000"
+      USER_DAILY_AI_LIMIT: "100"
+      AI_ACTION_COOLDOWN_SECONDS: "0"
+
+      API_RATE_LIMIT_PER_MINUTE: "300"
+      ADMIN_RATE_LIMIT_PER_MINUTE: "1000"
+
+      REGISTRATION_OPEN: "false"
+      MAINTENANCE_MODE: "false"
+
+      FEATURE_CLOUD_SAVES: "true"
+      FEATURE_CHARACTERS: "true"
+      FEATURE_RELATIONSHIPS: "true"
+      FEATURE_INVENTORY: "true"
+      FEATURE_QUESTS: "true"
+      FEATURE_GAME_TIME: "true"
+      FEATURE_ACHIEVEMENTS: "true"
+      FEATURE_SAVEPOINTS: "true"
+      FEATURE_STORY_BRANCHES: "true"
+      FEATURE_CUSTOM_ACTIONS: "true"
+      FEATURE_REGENERATION: "true"
+      FEATURE_EXPORT: "true"
+      FEATURE_IMPORT: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Check Python syntax
+        run: |
+          python -m py_compile admin_dashboard.py
+          python -m py_compile api_admin.py
+          python -m py_compile api_admin_test.py
+          python -m py_compile api_app.py
+          python -m py_compile api_core.py
+          python -m py_compile auth.py
+
+      - name: Check administrative API registration
+        run: |
+          python - <<'PY'
+          import api_app
+          import api_admin
+          import admin_dashboard
+
+          app = api_app.create_api_app()
+
+          info = api_app.get_application_api_info()
+          admin = api_admin.get_admin_api_info()
+          dashboard = admin_dashboard.get_admin_dashboard_info()
+
+          assert info["version"] >= 7
+          assert info["game_routes"] >= 54
+          assert info["admin_routes"] >= 6
+          assert info["total_routes"] >= 60
+
+          assert "admin_dashboard" in info["admin_modules"]
+
+          assert admin["route_count"] == 6
+          assert admin["admin_only"] is True
+          assert admin["read_only"] is True
+          assert admin["server_side_authorization"] is True
+          assert admin["private_messages_exposed"] is False
+          assert admin["credentials_exposed"] is False
+
+          assert dashboard["player_statistics"] is True
+          assert dashboard["ai_statistics"] is True
+          assert dashboard["activity_history"] is True
+          assert dashboard["admin_logs"] is True
+          assert dashboard["server_overview"] is True
+
+          routes = api_app.get_registered_api_routes(app)
+
+          for method, path in api_admin.ADMIN_ROUTES:
+              assert any(
+                  route["path"] == path
+                  and method in route["methods"]
+                  for route in routes
+              ), f"Missing route: {method} {path}"
+
+              print(method, path)
+
+          print("Application API version:", info["version"])
+          print("Game routes:", info["game_routes"])
+          print("Admin routes:", info["admin_routes"])
+          print("Total routes:", info["total_routes"])
+          print("Administrative API registration: OK")
+          PY
+
+      - name: Test Admin Dashboard and Access Security
+        run: python api_admin_test.py
+
+      - name: Test Secure Account API
+        run: python api_account_test.py
+
+      - name: Test Settings and Export API
+        run: python api_settings_test.py
+
+      - name: Test Stories and Chat API
+        run: python api_stories_test.py
+
+      - name: Test Game Chat and AI API
+        run: python api_game_test.py
+
+      - name: Test Game World API
+        run: python api_world_test.py
+
+      - name: Test Savepoints and Branches API
+        run: python api_savepoints_test.py
+
+      - name: Test Achievements
+        run: python achievements_test.py
+
+      - name: Test Savepoints
+        run: python savepoints_test.py
+
+      - name: Test Alternative Branches
+        run: python branches_test.py
+
+      - name: Test Game Calendar
+        run: python game_calendar_test.py
+
+      - name: Test Full Game Cycle
+        run: python game_test.py
+
+      - name: Verification completed
+        run: |
+          echo "=========================================="
+          echo "PATH RPG 4.0 - ADMIN DASHBOARD"
+          echo "=========================================="
+          echo "Administrative authentication: OK"
+          echo "Regular player access protection: OK"
+          echo "Dashboard statistics: OK"
+          echo "Player search and filters: OK"
+          echo "Player details: OK"
+          echo "AI usage statistics: OK"
+          echo "Activity history: OK"
+          echo "Administrative logs: OK"
+          echo "Server overview: OK"
+          echo "Private content protection: OK"
+          echo "Credential protection: OK"
+          echo "Previous game API checks: OK"
+          echo "=========================================="
