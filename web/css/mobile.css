@@ -6,8 +6,12 @@
 :root {
     --safe-area-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
     --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+    --safe-area-left: max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px));
+    --safe-area-right: max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px));
     --content-safe-top: var(--tg-content-safe-area-inset-top, 0px);
     --content-safe-bottom: var(--tg-content-safe-area-inset-bottom, 0px);
+    --tg-viewport-height: 100vh;
+    --tg-viewport-stable-height: 100vh;
     --bottom-nav-height: 64px;
 }
 
@@ -21,6 +25,7 @@
         margin-left: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
+        min-width: 0 !important;
     }
 
     .mobile-brand {
@@ -42,6 +47,7 @@
         padding: 16px 14px calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 20px);
         width: 100%;
         max-width: 100%;
+        min-width: 0;
     }
 
     .hero {
