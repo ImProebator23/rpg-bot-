@@ -1,44 +1,34 @@
-"use strict";
+/**
+ * Путь: Бесконечная RPG 4.0
+ * Главный модуль клиентского приложения и координатор интерфейса.
+ */
 
 import {
     CONFIG,
     isPreviewMode,
     isValidTheme,
-    normalizeFontSize,
-    getFolderTitle
+    normalizeFontSize
 } from "./config.js";
 
 import {
     initializeTelegram,
-    notifyTelegramReady,
-    syncTelegramColors,
     setBackHandler,
-    setHapticEnabled,
+    syncTelegramColors,
     haptic
 } from "./telegram.js";
-
-import {
-    APIError,
-    getErrorMessage
-} from "./api.js";
 
 import {
     initializeAuth,
     activateInvite,
     getAuthState,
-    getPlayerName,
-    getPlayerInitial,
-    getActionLimit,
-    onAuthChange,
+    canPlay,
     isAdmin,
-    canPlay
+    getPlayerName,
+    getPlayerInitial
 } from "./auth.js";
 
-const root = document.documentElement;
-
-const byId = id => document.getElementById(id);
-
-const pages = new Map();
+import { initializeStories } from "./stories.js";
+import { initializeStoryCreation } from "./story-creation.js";
 
 const state = {
     page: "home",
@@ -48,762 +38,68 @@ const state = {
     access: false
 };
 
-let connectionScreen = null;
-let connectionTitle = null;
-let connectionMessage = null;
-let connectionActions = null;
-let toastId = 0;
-
-function createElement(tag, className = "", text = "") {
-    const element = document.createElement(tag);
-
-    if (className) {
-        element.className = className;
-    }
-
-    if (text) {
-        element.textContent = text;
-    }
-
-    return element;
-}
-
-function setText(id, value) {
-    const element = byId(id);
-
-    if (element) {
-        element.textContent = String(value ?? "");
-    }
-}
-
-function setHidden(id, hidden) {
-    const element = byId(id);
-
-    if (element) {
-        element.hidden = hidden;
-    }
-}
-
-function initializePages() {
-    document.querySelectorAll("section[data-page]").forEach(page => {
-        pages.set(page.dataset.page, page);
-    });
-
-    const required = [
-        "home",
-        "create",
-        "stories",
-        "profile",
-        "settings",
-        "chat",
-        "admin",
-        "achievements"
-    ];
-
-    for (const name of required) {
-        if (!pages.has(name)) {
-            throw new Error("Несовместимая структура index.html.");
-        }
-    }
-}
+const pages = new Map();
 
 export function showToast(message, type = "info", duration = null) {
-    const container = byId("toast-container");
+    const container = document.getElementById("toast-container");
+    if (!container) return;
 
-    if (!container || !message) {
-        return;
-    }
+    const toast = document.createElement("div");
+    toast.className = `toast toast-${type}`;
+    toast.setAttribute("role", type === "error" ? "alert" : "status");
+    toast.textContent = String(message).slice(0, 500);
 
-    const allowedTypes = [
-        "info",
-        "success",
-        "warning",
-        "error",
-        "achievement"
-    ];
-
-    const safeType = allowedTypes.includes(type)
-        ? type
-        : "info";
-
-    const colors = {
-        info: "var(--accent)",
-        success: "var(--success)",
-        warning: "var(--warning)",
-        error: "var(--danger)",
-        achievement: "var(--gold)"
-    };
-
-    const toast = createElement(
-        "div",
-        `toast ${safeType}`,
-        String(message).slice(0, 500)
-    );
-
-    toast.dataset.toastId = String(++toastId);
-    toast.style.borderLeft = `4px solid ${colors[safeType]}`;
-
-    toast.setAttribute(
-        "role",
-        safeType === "error" ? "alert" : "status"
-    );
-
-    while (
-        container.children.length >= CONFIG.limits.maximumToasts
-    ) {
+    while (container.children.length >= CONFIG.limits.maximumToasts) {
         container.firstElementChild?.remove();
     }
 
     container.append(toast);
 
-    const delay = Number.isFinite(duration)
-        ? Math.min(15000, Math.max(1000, duration))
-        : CONFIG.limits.toastDuration;
-
-    const timer = setTimeout(() => {
-        toast.classList.add("leaving");
-
-        setTimeout(() => {
-            toast.remove();
-        }, 220);
-    }, delay);
-
-    toast.addEventListener("click", () => {
-        clearTimeout(timer);
+    const time = duration || CONFIG.limits.toastDuration;
+    setTimeout(() => {
         toast.remove();
-    }, {
-        once: true
-    });
-}
-
-function setConnectionStatus(kind, message) {
-    const element = byId("connection-status");
-
-    if (element) {
-        element.classList.remove(
-            "online",
-            "offline",
-            "connecting"
-        );
-
-        if (kind) {
-            element.classList.add(kind);
-        }
-    }
-
-    setText("connection-label", message);
-}
-
-function createConnectionScreen() {
-    connectionScreen = createElement(
-        "section",
-        "account-state-screen"
-    );
-
-    connectionScreen.id = "account-state-screen";
-    connectionScreen.hidden = true;
-
-    Object.assign(connectionScreen.style, {
-        position: "fixed",
-        inset: "0",
-        zIndex: "500",
-        display: "flex",
-        overflowY: "auto",
-        padding: "max(24px, var(--safe-top)) 18px max(24px, var(--safe-bottom))",
-        background: "var(--bg)"
-    });
-
-    const card = createElement("div", "panel");
-
-    Object.assign(card.style, {
-        width: "min(100%, 440px)",
-        margin: "auto",
-        padding: "30px 24px",
-        display: "grid",
-        gap: "18px",
-        textAlign: "center"
-    });
-
-    const emblem = createElement("div", "", "✦");
-
-    Object.assign(emblem.style, {
-        fontSize: "48px",
-        color: "var(--gold)"
-    });
-
-    connectionTitle = createElement("h1");
-    connectionTitle.style.fontSize = "26px";
-    connectionTitle.tabIndex = -1;
-
-    connectionMessage = createElement("p");
-    connectionMessage.setAttribute("role", "status");
-
-    connectionActions = createElement("div");
-
-    Object.assign(connectionActions.style, {
-        display: "grid",
-        gap: "12px"
-    });
-
-    const version = createElement(
-        "small",
-        "muted",
-        `${CONFIG.name} · ${CONFIG.version}`
-    );
-
-    card.append(
-        emblem,
-        connectionTitle,
-        connectionMessage,
-        connectionActions,
-        version
-    );
-
-    connectionScreen.append(card);
-    document.body.append(connectionScreen);
-}
-
-function showConnectionScreen(title, message) {
-    const app = byId("app");
-
-    if (app) {
-        app.hidden = true;
-    }
-
-    connectionTitle.textContent = title;
-    connectionMessage.textContent = message;
-    connectionActions.replaceChildren();
-
-    connectionScreen.hidden = false;
-    connectionTitle.focus();
-
-    state.access = false;
-    setBackHandler(null);
-}
-
-function hideConnectionScreen() {
-    connectionScreen.hidden = true;
-
-    const app = byId("app");
-
-    if (app) {
-        app.hidden = false;
-    }
-}
-
-function createActionButton(title, handler) {
-    const button = createElement(
-        "button",
-        "button button-primary button-full",
-        title
-    );
-
-    button.type = "button";
-    button.addEventListener("click", handler);
-
-    return button;
-}
-
-function showLoading(message = "Проверяем аккаунт…") {
-    showConnectionScreen(
-        "Путь: Бесконечная RPG",
-        message
-    );
-
-    const spinner = createElement("span", "spinner");
-
-    spinner.style.margin = "auto";
-    spinner.setAttribute("aria-hidden", "true");
-
-    connectionActions.append(spinner);
-
-    setConnectionStatus(
-        "connecting",
-        "Подключение…"
-    );
-}
-
-function showConnectionError(error) {
-    let title = "Ошибка подключения";
-    let message = getErrorMessage(error);
-
-    if (error instanceof APIError) {
-        if (error.code === "TELEGRAM_REQUIRED") {
-            title = "Открой игру в Telegram";
-        } else if (error.status === 401) {
-            title = "Необходимо войти заново";
-            message = "Закрой приложение и снова открой его через Telegram.";
-        } else if (error.status === 403) {
-            title = "Доступ ограничен";
-        } else if (
-            error.code === "MAINTENANCE" ||
-            error.code === "MAINTENANCE_MODE"
-        ) {
-            title = "Технические работы";
-        }
-    }
-
-    showConnectionScreen(title, message);
-
-    connectionActions.append(
-        createActionButton(
-            "Повторить подключение",
-            connect
-        )
-    );
-
-    setConnectionStatus("offline", "Нет подключения");
-}
-
-function showMaintenance() {
-    showConnectionScreen(
-        "Технические работы",
-        "Игра временно недоступна. Сохранения останутся на сервере."
-    );
-
-    connectionActions.append(
-        createActionButton(
-            "Проверить доступность",
-            connect
-        )
-    );
-}
-
-function showInviteScreen() {
-    showConnectionScreen(
-        "Доступ к игре",
-        "Введи полученный код приглашения."
-    );
-
-    const form = createElement("form");
-
-    Object.assign(form.style, {
-        display: "grid",
-        gap: "14px"
-    });
-
-    const label = createElement(
-        "label",
-        "",
-        "Код приглашения"
-    );
-
-    label.htmlFor = "invite-code";
-
-    const input = createElement("input");
-
-    input.id = "invite-code";
-    input.type = "text";
-    input.placeholder = "PATH-XXXXX-XXXXX-XXXXX";
-    input.maxLength = CONFIG.limits.inviteLength;
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.required = true;
-
-    input.setAttribute("autocapitalize", "characters");
-
-    const errorText = createElement("p");
-
-    errorText.hidden = true;
-    errorText.style.color = "var(--danger)";
-    errorText.setAttribute("role", "alert");
-
-    const button = createElement(
-        "button",
-        "button button-primary button-full",
-        "Активировать приглашение"
-    );
-
-    button.type = "submit";
-
-    form.append(label, input, errorText, button);
-
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-
-        if (button.disabled) {
-            return;
-        }
-
-        button.disabled = true;
-        input.disabled = true;
-
-        button.textContent = "Проверяем…";
-        errorText.hidden = true;
-
-        try {
-            const auth = await activateInvite(input.value);
-
-            input.value = "";
-
-            haptic("success");
-            applyAccountState(auth);
-
-        } catch (error) {
-            haptic("error");
-
-            errorText.textContent = getErrorMessage(error);
-            errorText.hidden = false;
-
-            if (error instanceof APIError && error.status === 401) {
-                showConnectionError(error);
-            }
-
-        } finally {
-            input.disabled = false;
-            button.disabled = false;
-            button.textContent = "Активировать приглашение";
-        }
-    });
-
-    connectionActions.append(
-        form,
-        createActionButton(
-            "Обновить состояние доступа",
-            connect
-        )
-    );
+    }, time);
 }
 
 export function applyTheme(theme) {
-    if (!isValidTheme(theme)) {
-        theme = CONFIG.defaults.theme;
-    }
+    if (!isValidTheme(theme)) return;
 
-    root.dataset.theme = theme;
+    document.documentElement.dataset.theme = theme;
 
-    document.querySelectorAll("[data-select-theme]").forEach(option => {
-        const selected = option.dataset.selectTheme === theme;
-
-        option.classList.toggle("selected", selected);
-
-        option.setAttribute(
-            "aria-pressed",
-            String(selected)
-        );
+    document.querySelectorAll(".theme-option").forEach((btn) => {
+        const isSelected = btn.dataset.selectTheme === theme;
+        btn.classList.toggle("selected", isSelected);
+        btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
     });
 
-    const background = getComputedStyle(root)
-        .getPropertyValue("--bg")
-        .trim();
-
-    const meta = document.querySelector(
-        'meta[name="theme-color"]'
-    );
-
-    if (meta && /^#[a-f0-9]{6}$/i.test(background)) {
-        meta.content = background;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+        metaTheme.setAttribute("content", theme === "light" ? "#f4f5fa" : "#090a10");
     }
 
     syncTelegramColors();
 }
 
-export function applyAppearance(settings) {
-    applyTheme(settings.theme);
-
-    const size = normalizeFontSize(settings.font_size);
-
-    root.style.setProperty(
-        "--game-font-size",
-        `${size}px`
-    );
-
-    root.dataset.animations = String(
-        settings.animations !== false
-    );
-
-    const fontSize = byId("font-size");
-    const animations = byId("animations-toggle");
-
-    if (fontSize) {
-        fontSize.value = String(size);
+export function applyAppearance(settings = {}) {
+    if (settings.theme) {
+        applyTheme(settings.theme);
     }
 
-    if (animations) {
-        animations.checked = settings.animations !== false;
+    if (settings.font_size) {
+        const size = normalizeFontSize(settings.font_size);
+        document.documentElement.style.setProperty("--game-font-size", `${size}px`);
+
+        const fontInput = document.getElementById("font-size");
+        const fontValue = document.getElementById("font-size-value");
+        if (fontInput) fontInput.value = size;
+        if (fontValue) fontValue.textContent = `${size} px`;
     }
 
-    setText("font-size-value", `${size} px`);
-
-    setHapticEnabled(
-        settings.haptic_feedback !== false
-    );
-
-    const storyLength = byId("story-length");
-
-    if (
-        storyLength &&
-        ["short", "medium", "long"].includes(settings.response_length)
-    ) {
-        storyLength.value = settings.response_length;
+    if (typeof settings.animations === "boolean") {
+        document.documentElement.dataset.animations = settings.animations ? "true" : "false";
+        const animToggle = document.getElementById("animations-toggle");
+        if (animToggle) animToggle.checked = settings.animations;
     }
-}
-
-function updateAccountDisplay(auth) {
-    const name = getPlayerName();
-    const initial = getPlayerInitial();
-
-    setText("header-name", name);
-    setText("profile-name", name);
-
-    setText("header-avatar", initial);
-    setText("profile-avatar", initial);
-
-    const username = auth.profile?.username;
-
-    if (username) {
-        setText("profile-username", `@${username}`);
-    } else if (auth.profile?.telegram_id) {
-        setText(
-            "profile-username",
-            `ID: ${auth.profile.telegram_id}`
-        );
-    } else {
-        setText(
-            "profile-username",
-            "Режим предпросмотра"
-        );
-    }
-
-    setHidden("admin-nav", !auth.administrator);
-    setHidden("profile-admin-link", !auth.administrator);
-
-    const remaining = auth.usage?.remaining_today;
-
-    setText(
-        "stat-generations",
-        Number.isInteger(remaining) ? remaining : "—"
-    );
-
-    const maximum = getActionLimit();
-
-    for (const id of ["story-action", "chat-input"]) {
-        const input = byId(id);
-
-        if (input) {
-            input.maxLength = maximum;
-        }
-    }
-
-    updateActionCounter();
-}
-
-function updateActionCounter() {
-    const action = byId("story-action");
-
-    if (!action) {
-        return;
-    }
-
-    setText(
-        "story-action-count",
-        `${action.value.length} / ${action.maxLength}`
-    );
-}
-
-function applyAccountState(auth) {
-    updateAccountDisplay(auth);
-    applyAppearance(auth.settings);
-
-    if (auth.preview) {
-        state.access = true;
-
-        hideConnectionScreen();
-
-        setConnectionStatus(
-            "",
-            "Режим предпросмотра"
-        );
-
-        setText(
-            "creation-notice",
-            "Создание историй подключим на следующем этапе."
-        );
-
-        navigateFromLocation();
-        return;
-    }
-
-    if (!auth.authenticated) {
-        showConnectionError(
-            new APIError(
-                "AUTH_REQUIRED",
-                "Не удалось подтвердить аккаунт."
-            )
-        );
-        return;
-    }
-
-    if (auth.maintenance && !auth.administrator) {
-        showMaintenance();
-        return;
-    }
-
-    if (!auth.granted) {
-        showInviteScreen();
-        return;
-    }
-
-    if (!auth.canPlay) {
-        showConnectionScreen(
-            "Игра недоступна",
-            "Проверь статус доступа к аккаунту."
-        );
-
-        connectionActions.append(
-            createActionButton("Обновить доступ", connect)
-        );
-
-        return;
-    }
-
-    state.access = true;
-
-    hideConnectionScreen();
-
-    setConnectionStatus(
-        "online",
-        "Подключено"
-    );
-
-    navigateFromLocation();
-
-    document.dispatchEvent(
-        new CustomEvent("rpg:authenticated", {
-            detail: auth
-        })
-    );
-}
-
-function configureBackButton() {
-    if (state.page === "home") {
-        setBackHandler(null);
-        return;
-    }
-
-    setBackHandler(() => {
-        if (state.page === "chat") {
-            navigate("stories");
-            return;
-        }
-
-        if (
-            state.page === "settings" ||
-            state.page === "admin"
-        ) {
-            navigate("profile");
-            return;
-        }
-
-        navigate("home");
-    });
-}
-
-function validatePage(requested) {
-    if (!pages.has(requested)) {
-        return "home";
-    }
-
-    if (requested === "admin" && !isAdmin()) {
-        return "home";
-    }
-
-    if (
-        requested === "chat" &&
-        (!canPlay() || !root.dataset.activeStory)
-    ) {
-        return "stories";
-    }
-
-    return requested;
-}
-
-function renderPage(name) {
-    if (!state.access) {
-        return;
-    }
-
-    const target = validatePage(name);
-    const previous = state.page;
-
-    pages.forEach((page, key) => {
-        page.hidden = key !== target;
-    });
-
-    document.querySelectorAll("[data-nav]").forEach(link => {
-        const active = link.dataset.nav === target;
-
-        link.classList.toggle("active", active);
-
-        if (active) {
-            link.setAttribute("aria-current", "page");
-        } else {
-            link.removeAttribute("aria-current");
-        }
-    });
-
-    state.page = target;
-    root.dataset.page = target;
-
-    const title = CONFIG.pages[target] ?? CONFIG.name;
-
-    setText("page-heading", title);
-
-    document.title = `${title} — ${CONFIG.name}`;
-
-    if (previous !== target) {
-        window.scrollTo({
-            top: 0,
-            left: 0,
-            behavior: "auto"
-        });
-    }
-
-    configureBackButton();
-
-    document.dispatchEvent(
-        new CustomEvent("rpg:page", {
-            detail: {
-                page: target,
-                previous
-            }
-        })
-    );
-}
-
-function navigateFromLocation() {
-    const requested = location.hash.slice(1);
-
-    if (!state.access) {
-        return;
-    }
-
-    const target = validatePage(requested);
-
-    renderPage(target);
-
-    if (requested !== target) {
-        history.replaceState(
-            null,
-            "",
-            `#${target}`
-        );
-    }
-}
-
-export function navigate(name) {
-    if (!state.access) {
-        return;
-    }
-
-    const target = validatePage(name);
-
-    if (location.hash === `#${target}`) {
-        renderPage(target);
-        return;
-    }
-
-    location.hash = target;
 }
 
 export function getCurrentPage() {
@@ -814,297 +110,235 @@ export function getCurrentFolder() {
     return state.folder;
 }
 
-function selectFolder(button) {
-    const folder = button.dataset.folder;
+export function navigate(targetPage) {
+    const pageName = pages.has(targetPage) ? targetPage : "home";
 
-    if (!Object.prototype.hasOwnProperty.call(CONFIG.folders, folder)) {
+    if (pageName === "admin" && !isAdmin()) {
+        showToast("Раздел доступен только администраторам", "error");
+        navigate("home");
         return;
     }
 
-    state.folder = folder;
+    if (pageName === "chat" && !document.documentElement.dataset.activeStory) {
+        navigate("stories");
+        return;
+    }
 
-    document.querySelectorAll("[data-folder]").forEach(item => {
-        const active = item.dataset.folder === folder;
+    const previousPage = state.page;
+    state.page = pageName;
 
-        item.classList.toggle("active", active);
-
-        item.setAttribute(
-            "aria-pressed",
-            String(active)
-        );
+    pages.forEach((section, name) => {
+        section.hidden = name !== pageName;
     });
 
-    setText(
-        "stories-empty-title",
-        getFolderTitle(folder)
-    );
+    document.querySelectorAll("[data-nav]").forEach((link) => {
+        const isActive = link.dataset.nav === pageName;
+        link.classList.toggle("active", isActive);
+        if (isActive) {
+            link.setAttribute("aria-current", "page");
+        } else {
+            link.removeAttribute("aria-current");
+        }
+    });
+
+    const heading = document.getElementById("page-heading");
+    if (heading) {
+        const titles = {
+            home: "Главная",
+            create: "Новая история",
+            stories: "Мои истории",
+            chat: "История",
+            profile: "Профиль",
+            achievements: "Достижения",
+            settings: "Настройки",
+            admin: "Администрирование"
+        };
+        heading.textContent = titles[pageName] || "Путь RPG";
+    }
+
+    if (window.location.hash !== `#${pageName}`) {
+        window.location.hash = pageName;
+    }
+
+    window.scrollTo({ top: 0, behavior: "instant" });
 
     document.dispatchEvent(
-        new CustomEvent("rpg:folder", {
-            detail: {
-                folder
-            }
+        new CustomEvent("rpg:page", {
+            detail: { page: pageName, previous: previousPage }
         })
     );
 }
 
-function initializeNavigation() {
-    window.addEventListener("hashchange", navigateFromLocation);
-
-    document.querySelectorAll("[data-genre]").forEach(button => {
-        button.addEventListener("click", () => {
-            const genre = button.dataset.genre;
-            const select = byId("story-genre");
-
-            if (
-                select &&
-                Object.prototype.hasOwnProperty.call(
-                    CONFIG.genres,
-                    genre
-                )
-            ) {
-                select.value = genre;
-
-                haptic("selection");
-                navigate("create");
-            }
-        });
-    });
-
-    document.querySelectorAll("[data-folder]").forEach(button => {
-        button.addEventListener("click", () => {
-            haptic("selection");
-            selectFolder(button);
-        });
-    });
-
-    byId("story-action")?.addEventListener(
-        "input",
-        updateActionCounter
-    );
-
-    document.querySelector(".skip-link")?.addEventListener(
-        "click",
-        event => {
-            event.preventDefault();
-            byId("main-content")?.focus();
+function handleHashChange() {
+    const rawHash = window.location.hash.replace(/^#/, "").trim();
+    if (rawHash && pages.has(rawHash)) {
+        if (rawHash !== state.page) {
+            navigate(rawHash);
         }
-    );
-
-    updateActionCounter();
+    } else if (!rawHash) {
+        navigate("home");
+    }
 }
 
-function initializeAppearanceControls() {
-    document.querySelectorAll("[data-select-theme]").forEach(option => {
-        option.addEventListener("click", () => {
-            applyTheme(option.dataset.selectTheme);
-            haptic("selection");
+function initializeNavigation() {
+    document.querySelectorAll("section[data-page]").forEach((sec) => {
+        pages.set(sec.dataset.page, sec);
+    });
+
+    window.addEventListener("hashchange", handleHashChange);
+
+    document.querySelectorAll(".genre-card[data-genre]").forEach((card) => {
+        card.addEventListener("click", () => {
+            const genre = card.dataset.genre;
+            const select = document.getElementById("story-genre");
+            if (select && genre) {
+                select.value = genre;
+            }
+            navigate("create");
+        });
+    });
+
+    document.querySelectorAll(".folder-tab[data-folder]").forEach((tab) => {
+        tab.addEventListener("click", () => {
+            document.querySelectorAll(".folder-tab").forEach((t) => {
+                t.classList.remove("active");
+                t.setAttribute("aria-pressed", "false");
+            });
+            tab.classList.add("active");
+            tab.setAttribute("aria-pressed", "true");
+            state.folder = tab.dataset.folder;
 
             document.dispatchEvent(
-                new CustomEvent("rpg:appearance", {
-                    detail: {
-                        theme: option.dataset.selectTheme
-                    }
+                new CustomEvent("rpg:folder", {
+                    detail: { folder: state.folder }
                 })
             );
         });
     });
 
-    byId("font-size")?.addEventListener("input", event => {
-        const size = normalizeFontSize(event.target.value);
-
-        root.style.setProperty(
-            "--game-font-size",
-            `${size}px`
-        );
-
-        setText("font-size-value", `${size} px`);
+    document.querySelectorAll("[data-select-theme]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const theme = btn.dataset.selectTheme;
+            applyTheme(theme);
+            haptic("selection");
+        });
     });
 
-    byId("font-size")?.addEventListener("change", event => {
-        document.dispatchEvent(
-            new CustomEvent("rpg:appearance", {
-                detail: {
-                    font_size: normalizeFontSize(event.target.value)
-                }
-            })
-        );
-    });
+    const fontInput = document.getElementById("font-size");
+    if (fontInput) {
+        fontInput.addEventListener("input", (e) => {
+            const size = normalizeFontSize(e.target.value);
+            document.documentElement.style.setProperty("--game-font-size", `${size}px`);
+            const fontValue = document.getElementById("font-size-value");
+            if (fontValue) fontValue.textContent = `${size} px`;
+        });
+    }
 
-    byId("animations-toggle")?.addEventListener("change", event => {
-        const enabled = event.target.checked;
+    const animToggle = document.getElementById("animations-toggle");
+    if (animToggle) {
+        animToggle.addEventListener("change", (e) => {
+            document.documentElement.dataset.animations = e.target.checked ? "true" : "false";
+        });
+    }
 
-        root.dataset.animations = String(enabled);
-
-        document.dispatchEvent(
-            new CustomEvent("rpg:appearance", {
-                detail: {
-                    animations: enabled
-                }
-            })
-        );
+    setBackHandler(() => {
+        if (state.page !== "home") {
+            navigate("home");
+        }
     });
 }
 
-function initializeNetworkEvents() {
-    window.addEventListener("offline", () => {
-        if (isPreviewMode()) {
-            return;
-        }
+function updateAccountDisplay(auth) {
+    const headerAvatar = document.getElementById("header-avatar");
+    const headerName = document.getElementById("header-name");
+    const profileAvatar = document.getElementById("profile-avatar");
+    const profileName = document.getElementById("profile-name");
+    const profileUsername = document.getElementById("profile-username");
+    const adminNav = document.getElementById("admin-nav");
+    const profileAdminLink = document.getElementById("profile-admin-link");
+    const connLabel = document.getElementById("connection-label");
+    const connStatus = document.getElementById("connection-status");
 
-        setConnectionStatus(
-            "offline",
-            "Нет интернета"
-        );
+    const name = getPlayerName();
+    const initial = getPlayerInitial();
 
-        showToast(
-            "Подключение к интернету потеряно.",
-            "warning"
-        );
+    if (headerAvatar) headerAvatar.textContent = initial;
+    if (headerName) headerName.textContent = name;
+    if (profileAvatar) profileAvatar.textContent = initial;
+    if (profileName) profileName.textContent = name;
 
-        document.dispatchEvent(
-            new CustomEvent("rpg:offline")
-        );
-    });
+    if (profileUsername) {
+        profileUsername.textContent = auth.profile?.username
+            ? `@${auth.profile.username}`
+            : "Игрок";
+    }
 
-    window.addEventListener("online", () => {
-        if (isPreviewMode()) {
-            return;
-        }
+    const showAdmin = Boolean(auth.administrator);
+    if (adminNav) adminNav.hidden = !showAdmin;
+    if (profileAdminLink) profileAdminLink.hidden = !showAdmin;
 
-        setConnectionStatus(
-            "connecting",
-            "Сеть доступна"
-        );
+    if (connLabel) {
+        connLabel.textContent = auth.preview
+            ? "Режим предпросмотра"
+            : auth.authenticated
+            ? "Подключено"
+            : "Не авторизован";
+    }
 
-        showToast(
-            "Интернет снова доступен.",
-            "success"
-        );
-
-        document.dispatchEvent(
-            new CustomEvent("rpg:online")
-        );
-
-        if (!state.access && !state.connecting) {
-            connect();
-        }
-    });
+    if (connStatus) {
+        connStatus.classList.remove("online", "offline");
+        connStatus.classList.add(auth.authenticated || auth.preview ? "online" : "offline");
+    }
 }
 
 export async function connect() {
-    if (state.connecting) {
+    const appShell = document.getElementById("app");
+
+    if (isPreviewMode()) {
+        state.access = true;
+        if (appShell) appShell.hidden = false;
+        updateAccountDisplay({ preview: true });
+        handleHashChange();
         return;
     }
 
-    state.connecting = true;
-
-    let slowTimer = null;
-
     try {
-        if (!isPreviewMode()) {
-            showLoading();
+        const auth = await initializeAuth();
+        if (appShell) appShell.hidden = false;
+        updateAccountDisplay(auth);
 
-            slowTimer = setTimeout(() => {
-                connectionMessage.textContent =
-                    "Сервер может пробуждаться после простоя. Подожди немного.";
-            }, 8000);
+        if (auth.settings) {
+            applyAppearance(auth.settings);
         }
 
-        const auth = await initializeAuth({
-            onRetry: ({ nextAttempt, maximumAttempts }) => {
-                connectionMessage.textContent =
-                    `Повторное подключение: ${nextAttempt} из ${maximumAttempts}…`;
-            }
-        });
+        handleHashChange();
 
-        applyAccountState(auth);
-
+        document.dispatchEvent(
+            new CustomEvent("rpg:authenticated", { detail: auth })
+        );
     } catch (error) {
-        showConnectionError(error);
-
+        showToast(error.message || "Ошибка подключения", "error");
     } finally {
-        clearTimeout(slowTimer);
-        state.connecting = false;
-        notifyTelegramReady();
+        document.dispatchEvent(
+            new CustomEvent("rpg:ready", { detail: getAuthState() })
+        );
     }
 }
 
-async function startApplication() {
-    if (state.initialized) {
-        return;
-    }
-
+async function launch() {
+    if (state.initialized) return;
     state.initialized = true;
-
-    initializePages();
-    createConnectionScreen();
 
     initializeTelegram();
     initializeNavigation();
-    initializeAppearanceControls();
-    initializeNetworkEvents();
-
-    onAuthChange(auth => {
-        updateAccountDisplay(auth);
-    });
+    initializeStoryCreation();
+    initializeStories();
 
     await connect();
-
-    document.dispatchEvent(
-        new CustomEvent("rpg:ready", {
-            detail: getAuthState()
-        })
-    );
-}
-
-function handleStartupError() {
-    const app = byId("app");
-
-    if (app) {
-        app.hidden = true;
-    }
-
-    const container = createElement("main", "panel empty-state");
-
-    Object.assign(container.style, {
-        maxWidth: "500px",
-        margin: "60px auto",
-        padding: "30px"
-    });
-
-    const title = createElement(
-        "h1",
-        "",
-        "Не удалось запустить игру"
-    );
-
-    const message = createElement(
-        "p",
-        "",
-        "Проверь совместимость файлов сайта и обнови страницу."
-    );
-
-    const button = createActionButton(
-        "Обновить страницу",
-        () => location.reload()
-    );
-
-    container.append(title, message, button);
-
-    document.body.append(container);
-
-    notifyTelegramReady();
-}
-
-function launch() {
-    startApplication().catch(handleStartupError);
 }
 
 if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", launch, {
-        once: true
-    });
+    document.addEventListener("DOMContentLoaded", launch, { once: true });
 } else {
     launch();
 }
