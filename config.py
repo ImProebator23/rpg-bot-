@@ -281,7 +281,7 @@ GEMINI_API_KEY = required_env("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv(
     "GEMINI_MODEL",
     ""
-).strip()
+).strip() or "gemini-3.8-flash"
 
 AI_ENABLED = env_bool(
     "AI_ENABLED",
@@ -296,7 +296,7 @@ AI_RETRY_DELAY_SECONDS = 3
 
 AI_TEMPERATURE = 0.85
 
-AI_MAX_OUTPUT_TOKENS = 3500
+AI_MAX_OUTPUT_TOKENS = 8192
 
 AI_MAX_CONTEXT_CHARACTERS = 24000
 
