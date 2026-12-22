@@ -1,344 +1,226 @@
 /**
  * Путь: Бесконечная RPG 4.0
- * Главный модуль клиентского приложения и координатор интерфейса.
+ * Главный модуль SPA приложения (роутинг, переключение страниц, инициализация).
  */
 
-import {
-    CONFIG,
-    isPreviewMode,
-    isValidTheme,
-    normalizeFontSize
-} from "./config.js";
+import { CONFIG } from './config.js';
+import { tg } from './telegram.js';
+import { auth } from './auth.js';
+import { initializeStoryCreation } from './story-creation.js';
+import { initializeStories } from './stories.js';
 
-import {
-    initializeTelegram,
-    setBackHandler,
-    syncTelegramColors,
-    haptic
-} from "./telegram.js";
-
-import {
-    initializeAuth,
-    activateInvite,
-    getAuthState,
-    canPlay,
-    isAdmin,
-    getPlayerName,
-    getPlayerInitial
-} from "./auth.js";
-
-import { initializeStories } from "./stories.js";
-import { initializeStoryCreation } from "./story-creation.js";
-
-const state = {
-    page: "home",
-    folder: "active",
-    initialized: false,
-    connecting: false,
-    access: false
-};
-
-const pages = new Map();
-
-export function showToast(message, type = "info", duration = null) {
-    const container = document.getElementById("toast-container");
-    if (!container) return;
-
-    const toast = document.createElement("div");
-    toast.className = `toast toast-${type}`;
-    toast.setAttribute("role", type === "error" ? "alert" : "status");
-    toast.textContent = String(message).slice(0, 500);
-
-    while (container.children.length >= CONFIG.limits.maximumToasts) {
-        container.firstElementChild?.remove();
+class AppController {
+    constructor() {
+        this.currentPage = 'home';
+        this.toasts = [];
+        this.routes = [
+            'home',
+            'create',
+            'stories',
+            'chat',
+            'profile',
+            'achievements',
+            'settings',
+            'admin'
+        ];
     }
 
-    container.append(toast);
+    /**
+     * Инициализация веб-приложения.
+     */
+    async init() {
+        try {
+            this.setupNavigation();
+            this.setupTheme();
+            this.setupGlobalEvents();
 
-    const time = duration || CONFIG.limits.toastDuration;
-    setTimeout(() => {
-        toast.remove();
-    }, time);
-}
+            // Проверяем авторизацию
+            const isAuth = await auth.init();
+            this.updateAccountStatusUI(isAuth);
 
-export function applyTheme(theme) {
-    if (!isValidTheme(theme)) return;
+            // Инициализация модулей создания и списков историй
+            initializeStoryCreation();
+            initializeStories();
 
-    document.documentElement.dataset.theme = theme;
+            // Обработка начального роута из хеша
+            const initialHash = window.location.hash.replace('#', '') || 'home';
+            this.navigate(initialHash, false);
 
-    document.querySelectorAll(".theme-option").forEach((btn) => {
-        const isSelected = btn.dataset.selectTheme === theme;
-        btn.classList.toggle("selected", isSelected);
-        btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
-    });
-
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-        metaTheme.setAttribute("content", theme === "light" ? "#f4f5fa" : "#090a10");
-    }
-
-    syncTelegramColors();
-}
-
-export function applyAppearance(settings = {}) {
-    if (settings.theme) {
-        applyTheme(settings.theme);
-    }
-
-    if (settings.font_size) {
-        const size = normalizeFontSize(settings.font_size);
-        document.documentElement.style.setProperty("--game-font-size", `${size}px`);
-
-        const fontInput = document.getElementById("font-size");
-        const fontValue = document.getElementById("font-size-value");
-        if (fontInput) fontInput.value = size;
-        if (fontValue) fontValue.textContent = `${size} px`;
-    }
-
-    if (typeof settings.animations === "boolean") {
-        document.documentElement.dataset.animations = settings.animations ? "true" : "false";
-        const animToggle = document.getElementById("animations-toggle");
-        if (animToggle) animToggle.checked = settings.animations;
-    }
-}
-
-export function getCurrentPage() {
-    return state.page;
-}
-
-export function getCurrentFolder() {
-    return state.folder;
-}
-
-export function navigate(targetPage) {
-    const pageName = pages.has(targetPage) ? targetPage : "home";
-
-    if (pageName === "admin" && !isAdmin()) {
-        showToast("Раздел доступен только администраторам", "error");
-        navigate("home");
-        return;
-    }
-
-    if (pageName === "chat" && !document.documentElement.dataset.activeStory) {
-        navigate("stories");
-        return;
-    }
-
-    const previousPage = state.page;
-    state.page = pageName;
-
-    pages.forEach((section, name) => {
-        section.hidden = name !== pageName;
-    });
-
-    document.querySelectorAll("[data-nav]").forEach((link) => {
-        const isActive = link.dataset.nav === pageName;
-        link.classList.toggle("active", isActive);
-        if (isActive) {
-            link.setAttribute("aria-current", "page");
-        } else {
-            link.removeAttribute("aria-current");
+            console.log('RPG 4.0 Web Client successfully initialized.');
+        } catch (error) {
+            console.error('App init error:', error);
+            this.showToast('Ошибка инициализации приложения', 'error');
         }
-    });
+    }
 
-    const heading = document.getElementById("page-heading");
-    if (heading) {
+    /**
+     * Переход на указанную страницу.
+     */
+    navigate(pageId, updateHash = true) {
+        if (!this.routes.includes(pageId)) {
+            pageId = 'home';
+        }
+
+        // Защита админки
+        if (pageId === 'admin' && !auth.isAdmin()) {
+            this.showToast('Доступ к панели администратора запрещён', 'error');
+            pageId = 'home';
+        }
+
+        this.currentPage = pageId;
+
+        // Переключение контейнеров
+        document.querySelectorAll('.page-view').forEach((page) => {
+            page.classList.remove('active');
+        });
+
+        const activePage = document.getElementById(`page-${pageId}`);
+        if (activePage) {
+            activePage.classList.add('active');
+        }
+
+        // Обновление ссылок меню (десктоп и мобильное)
+        document.querySelectorAll('[data-page]').forEach((link) => {
+            const target = link.getAttribute('data-page');
+            link.classList.toggle('active', target === pageId);
+        });
+
+        // Заголовок в Topbar
         const titles = {
-            home: "Главная",
-            create: "Новая история",
-            stories: "Мои истории",
-            chat: "История",
-            profile: "Профиль",
-            achievements: "Достижения",
-            settings: "Настройки",
-            admin: "Администрирование"
+            home: 'Главная',
+            create: 'Новая история',
+            stories: 'Мои истории',
+            chat: 'Хроники',
+            profile: 'Профиль игрока',
+            achievements: 'Достижения',
+            settings: 'Настройки',
+            admin: 'Управление системой'
         };
-        heading.textContent = titles[pageName] || "Путь RPG";
-    }
-
-    if (window.location.hash !== `#${pageName}`) {
-        window.location.hash = pageName;
-    }
-
-    window.scrollTo({ top: 0, behavior: "instant" });
-
-    document.dispatchEvent(
-        new CustomEvent("rpg:page", {
-            detail: { page: pageName, previous: previousPage }
-        })
-    );
-}
-
-function handleHashChange() {
-    const rawHash = window.location.hash.replace(/^#/, "").trim();
-    if (rawHash && pages.has(rawHash)) {
-        if (rawHash !== state.page) {
-            navigate(rawHash);
+        const topbarTitle = document.getElementById('topbar-title');
+        if (topbarTitle) {
+            topbarTitle.textContent = titles[pageId] || 'Путь: RPG 4.0';
         }
-    } else if (!rawHash) {
-        navigate("home");
+
+        if (updateHash) {
+            window.location.hash = pageId;
+        }
+
+        // Обновление Telegram BackButton
+        if (pageId === 'home') {
+            tg.hideBackButton();
+        } else {
+            tg.showBackButton(() => this.navigate('home'));
+        }
+
+        // Оповещение модулей
+        window.dispatchEvent(new CustomEvent('page-changed', { detail: { page: pageId } }));
     }
-}
 
-function initializeNavigation() {
-    document.querySelectorAll("section[data-page]").forEach((sec) => {
-        pages.set(sec.dataset.page, sec);
-    });
-
-    window.addEventListener("hashchange", handleHashChange);
-
-    document.querySelectorAll(".genre-card[data-genre]").forEach((card) => {
-        card.addEventListener("click", () => {
-            const genre = card.dataset.genre;
-            const select = document.getElementById("story-genre");
-            if (select && genre) {
-                select.value = genre;
+    /**
+     * Настройка навигации по ссылкам data-page.
+     */
+    setupNavigation() {
+        document.addEventListener('click', (e) => {
+            const pageLink = e.target.closest('[data-page]');
+            if (pageLink) {
+                e.preventDefault();
+                const pageId = pageLink.getAttribute('data-page');
+                this.navigate(pageId);
             }
-            navigate("create");
         });
-    });
 
-    document.querySelectorAll(".folder-tab[data-folder]").forEach((tab) => {
-        tab.addEventListener("click", () => {
-            document.querySelectorAll(".folder-tab").forEach((t) => {
-                t.classList.remove("active");
-                t.setAttribute("aria-pressed", "false");
-            });
-            tab.classList.add("active");
-            tab.setAttribute("aria-pressed", "true");
-            state.folder = tab.dataset.folder;
-
-            document.dispatchEvent(
-                new CustomEvent("rpg:folder", {
-                    detail: { folder: state.folder }
-                })
-            );
-        });
-    });
-
-    document.querySelectorAll("[data-select-theme]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            const theme = btn.dataset.selectTheme;
-            applyTheme(theme);
-            haptic("selection");
-        });
-    });
-
-    const fontInput = document.getElementById("font-size");
-    if (fontInput) {
-        fontInput.addEventListener("input", (e) => {
-            const size = normalizeFontSize(e.target.value);
-            document.documentElement.style.setProperty("--game-font-size", `${size}px`);
-            const fontValue = document.getElementById("font-size-value");
-            if (fontValue) fontValue.textContent = `${size} px`;
+        window.addEventListener('hashchange', () => {
+            const hash = window.location.hash.replace('#', '') || 'home';
+            if (hash !== this.currentPage) {
+                this.navigate(hash, false);
+            }
         });
     }
 
-    const animToggle = document.getElementById("animations-toggle");
-    if (animToggle) {
-        animToggle.addEventListener("change", (e) => {
-            document.documentElement.dataset.animations = e.target.checked ? "true" : "false";
-        });
+    /**
+     * Установка сохраненной темы.
+     */
+    setupTheme() {
+        const savedTheme = localStorage.getItem('rpg_theme') || CONFIG.defaultTheme;
+        this.setTheme(savedTheme);
     }
 
-    setBackHandler(() => {
-        if (state.page !== "home") {
-            navigate("home");
+    setTheme(themeId) {
+        document.documentElement.setAttribute('data-theme', themeId);
+        localStorage.setItem('rpg_theme', themeId);
+
+        // Обновление Telegram Header Color
+        if (themeId === 'light') {
+            tg.setHeaderColor('#ffffff');
+            tg.setBackgroundColor('#f8f9fa');
+        } else {
+            tg.setHeaderColor('#0b0e14');
+            tg.setBackgroundColor('#0b0e14');
         }
-    });
-}
-
-function updateAccountDisplay(auth) {
-    const headerAvatar = document.getElementById("header-avatar");
-    const headerName = document.getElementById("header-name");
-    const profileAvatar = document.getElementById("profile-avatar");
-    const profileName = document.getElementById("profile-name");
-    const profileUsername = document.getElementById("profile-username");
-    const adminNav = document.getElementById("admin-nav");
-    const profileAdminLink = document.getElementById("profile-admin-link");
-    const connLabel = document.getElementById("connection-label");
-    const connStatus = document.getElementById("connection-status");
-
-    const name = getPlayerName();
-    const initial = getPlayerInitial();
-
-    if (headerAvatar) headerAvatar.textContent = initial;
-    if (headerName) headerName.textContent = name;
-    if (profileAvatar) profileAvatar.textContent = initial;
-    if (profileName) profileName.textContent = name;
-
-    if (profileUsername) {
-        profileUsername.textContent = auth.profile?.username
-            ? `@${auth.profile.username}`
-            : "Игрок";
     }
 
-    const showAdmin = Boolean(auth.administrator);
-    if (adminNav) adminNav.hidden = !showAdmin;
-    if (profileAdminLink) profileAdminLink.hidden = !showAdmin;
+    /**
+     * Обновление статуса аккаунта в шапке/сайдбаре.
+     */
+    updateAccountStatusUI(isAuth) {
+        const user = auth.getUser();
+        const profileLink = document.getElementById('nav-profile');
+        const adminLinks = document.querySelectorAll('.nav-admin-only');
 
-    if (connLabel) {
-        connLabel.textContent = auth.preview
-            ? "Режим предпросмотра"
-            : auth.authenticated
-            ? "Подключено"
-            : "Не авторизован";
-    }
-
-    if (connStatus) {
-        connStatus.classList.remove("online", "offline");
-        connStatus.classList.add(auth.authenticated || auth.preview ? "online" : "offline");
-    }
-}
-
-export async function connect() {
-    const appShell = document.getElementById("app");
-
-    if (isPreviewMode()) {
-        state.access = true;
-        if (appShell) appShell.hidden = false;
-        updateAccountDisplay({ preview: true });
-        handleHashChange();
-        return;
-    }
-
-    try {
-        const auth = await initializeAuth();
-        if (appShell) appShell.hidden = false;
-        updateAccountDisplay(auth);
-
-        if (auth.settings) {
-            applyAppearance(auth.settings);
+        if (profileLink && user) {
+            const nameEl = profileLink.querySelector('.nav-label');
+            if (nameEl) nameEl.textContent = user.username || user.first_name || 'Профиль';
         }
 
-        handleHashChange();
+        // Отображение админ-панели
+        const isAdmin = auth.isAdmin();
+        adminLinks.forEach((el) => {
+            el.style.display = isAdmin ? 'flex' : 'none';
+        });
+    }
 
-        document.dispatchEvent(
-            new CustomEvent("rpg:authenticated", { detail: auth })
-        );
-    } catch (error) {
-        showToast(error.message || "Ошибка подключения", "error");
-    } finally {
-        document.dispatchEvent(
-            new CustomEvent("rpg:ready", { detail: getAuthState() })
-        );
+    /**
+     * Система всплывающих уведомлений (Toast).
+     */
+    showToast(message, type = 'info', duration = 3500) {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+
+        const toast = document.createElement('div');
+        toast.className = `toast toast-${type}`;
+        toast.setAttribute('role', 'alert');
+        toast.textContent = message;
+
+        container.appendChild(toast);
+
+        // Вибрация в Telegram
+        if (type === 'error') {
+            tg.hapticNotification('error');
+        } else if (type === 'success') {
+            tg.hapticNotification('success');
+        }
+
+        setTimeout(() => {
+            toast.classList.add('fade-out');
+            setTimeout(() => toast.remove(), 300);
+        }, duration);
+    }
+
+    setupGlobalEvents() {
+        // Поддержка системного изменения цветовой темы
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+            if (!localStorage.getItem('rpg_theme')) {
+                this.setTheme(e.matches ? 'midnight' : 'light');
+            }
+        });
     }
 }
 
-async function launch() {
-    if (state.initialized) return;
-    state.initialized = true;
+export const app = new AppController();
 
-    initializeTelegram();
-    initializeNavigation();
-    initializeStoryCreation();
-    initializeStories();
-
-    await connect();
-}
-
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", launch, { once: true });
+// Старт приложения при готовности DOM
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => app.init());
 } else {
-    launch();
+    app.init();
 }
