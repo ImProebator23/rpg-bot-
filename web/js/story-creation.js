@@ -4,7 +4,8 @@
  */
 
 import { api } from "./api.js";
-import { canPlay, isPreviewMode } from "./auth.js";
+import { canPlay } from "./auth.js";
+import { isPreviewMode } from "./config.js";
 import { showToast, navigate } from "./app.js";
 
 const pendingActions = new Map();

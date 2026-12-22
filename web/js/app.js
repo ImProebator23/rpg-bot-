@@ -34,6 +34,16 @@ import {
     canPlay
 } from "./auth.js";
 
+import { initializeStories } from "./stories.js";
+import { initializeStoryCreation } from "./story-creation.js";
+import { initializeChat } from "./chat.js";
+import { initializeChatActions } from "./chat-actions.js";
+import { initializeChatBranches } from "./chat-branches.js";
+import { initializeProfile } from "./profile.js";
+import { initializeAchievements } from "./achievements.js";
+import { initializeSettings } from "./settings.js";
+import { initializeAdmin } from "./admin.js";
+
 const root = document.documentElement;
 
 const byId = id => document.getElementById(id);
@@ -617,7 +627,7 @@ function applyAccountState(auth) {
 
         setText(
             "creation-notice",
-            "Создание историй подключим на следующем этапе."
+            "В режиме предпросмотра создание историй отключено."
         );
 
         navigateFromLocation();
@@ -1044,6 +1054,16 @@ async function startApplication() {
     initializeNavigation();
     initializeAppearanceControls();
     initializeNetworkEvents();
+
+    initializeStories();
+    initializeStoryCreation();
+    initializeChat();
+    initializeChatActions();
+    initializeChatBranches();
+    initializeProfile();
+    initializeAchievements();
+    initializeSettings();
+    initializeAdmin();
 
     onAuthChange(auth => {
         updateAccountDisplay(auth);

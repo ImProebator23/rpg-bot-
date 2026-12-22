@@ -772,5 +772,29 @@ def register_shutdown_handlers():
 
 
 # ============================================================
-# РЕЖИМ САМОСТОЯТЕЛЬНОЙ ПРОВЕРКИ
-# 
+# ЗАПУСК
+# ============================================================
+
+def main():
+    # api_app импортирует create_app из "bot", поэтому при запуске
+    # "python bot.py" нужно, чтобы это был тот же самый модуль.
+    sys.modules.setdefault("bot", sys.modules[__name__])
+
+    from api_app import create_api_app
+
+    register_shutdown_handlers()
+
+    application = create_api_app()
+
+    initialize_server()
+
+    serve(
+        application,
+        host="0.0.0.0",
+        port=config.PORT,
+        threads=config.SERVER_THREADS,
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -4,7 +4,8 @@
  */
 
 import { api } from "./api.js";
-import { isPreviewMode, canPlay } from "./auth.js";
+import { canPlay } from "./auth.js";
+import { isPreviewMode } from "./config.js";
 import { showToast, navigate, getCurrentFolder } from "./app.js";
 import { createStoryCard } from "./story-cards.js";
 import {
@@ -151,28 +152,29 @@ function renderStories(append = false) {
     }
 }
 
-function renderRecentStoriesHome(items) {
-    const recentContainer = document.getElementById("recent-stories");
-    if (!recentContainer) return;
+async function loadRecentStories() {
+    const container = document.getElementById("recent-stories");
+    if (!container || isPreviewMode() || !canPlay()) return;
 
-    if (!items || items.length === 0) {
-        return; // оставляем стандартный пустой блок
-    }
+    try {
+        const data = await api.get("/api/stories", { folder: "active", limit: 3 });
+        const items = data?.items || [];
+        if (items.length === 0) return;
 
-    recentContainer.textContent = "";
-    recentContainer.className = "story-list";
-
-    const topItems = items.slice(0, 3);
-    topItems.forEach((story) => {
-        recentContainer.append(
-            createStoryCard(story, {
-                onOpen: (s) => {
-                    document.documentElement.dataset.activeStory = s.id;
-                    navigate("chat");
-                }
-            })
+        container.className = "story-list";
+        container.replaceChildren(
+            ...items.slice(0, 3).map((story) =>
+                createStoryCard(story, {
+                    onOpen: (selected) => {
+                        document.documentElement.dataset.activeStory = selected.id;
+                        navigate("chat");
+                    }
+                })
+            )
         );
-    });
+    } catch (error) {
+        showToast(error.message || "Не удалось загрузить истории", "error");
+    }
 }
 
 export async function loadStories({ reset = false } = {}) {
@@ -215,10 +217,6 @@ export async function loadStories({ reset = false } = {}) {
         storiesState.offset = storiesState.items.length;
 
         renderStories();
-
-        if (storiesState.folder === "active" && !storiesState.search) {
-            renderRecentStoriesHome(storiesState.items);
-        }
     } catch (error) {
         showToast("Не удалось загрузить список историй", "error");
     } finally {
@@ -261,13 +259,12 @@ export function initializeStories() {
         if (page === "stories") {
             storiesState.folder = getCurrentFolder();
             loadStories({ reset: true });
-        } else if (page === "home" && canPlay()) {
-            loadStories({ reset: true });
+        } else if (page === "home") {
+            loadRecentStories();
         }
     });
 
     document.addEventListener("rpg:authenticated", () => {
         if (searchInput) searchInput.disabled = false;
-        loadStories({ reset: true });
     });
 }

@@ -467,6 +467,10 @@
                 <div class="chat-header panel">
                     <div class="section-heading">
                         <h2 id="chat-title">История</h2>
+                        <button type="button" class="icon-button" id="chat-branches"
+                                aria-label="Сохранения и ветки" title="Сохранения и ветки">
+                            <svg class="icon"><use href="#i-save"/></svg>
+                        </button>
                         <a class="icon-button" href="#stories" aria-label="Все истории">
                             <svg class="icon"><use href="#i-book"/></svg>
                         </a>
@@ -497,6 +501,11 @@
                         <button type="button" id="chat-regenerate"
                                 class="icon-button" aria-label="Перегенерировать ответ" disabled>
                             <svg class="icon"><use href="#i-refresh"/></svg>
+                        </button>
+
+                        <button type="button" id="chat-dice"
+                                class="icon-button" aria-label="Бросить кубик D20" title="Бросок D20" disabled>
+                            <span aria-hidden="true">🎲</span>
                         </button>
 
                         <textarea id="chat-input" rows="1" maxlength="2000"

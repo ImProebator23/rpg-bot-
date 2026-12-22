@@ -115,7 +115,11 @@ export const CONFIG = Object.freeze({
 });
 
 export function isPreviewMode() {
-    return CONFIG.previewMode === true;
+    // Внутри Telegram (есть подписанные данные) игра всегда работает с сервером.
+    return (
+        CONFIG.previewMode === true &&
+        !globalThis.Telegram?.WebApp?.initData
+    );
 }
 
 export function getApiOrigin() {
