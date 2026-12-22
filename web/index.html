@@ -1,566 +1,286 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="midnight" data-font="default">
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, viewport-fit=cover">
-    <meta name="format-detection" content="telephone=no">
-    <meta name="color-scheme" content="dark light">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Путь: Бесконечная RPG 4.0</title>
-
-    <link rel="stylesheet" href="./css/themes.css">
-    <link rel="stylesheet" href="./css/style.css">
-    <link rel="stylesheet" href="./css/animations.css">
-    <link rel="stylesheet" href="./css/mobile.css">
-
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-    <svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
-        <symbol id="icon-sword" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"></polyline>
-            <line x1="13" y1="19" x2="19" y2="13"></line>
-            <line x1="16" y1="16" x2="20" y2="20"></line>
-            <line x1="19" y1="21" x2="21" y2="19"></line>
-        </symbol>
-        <symbol id="icon-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-        </symbol>
-        <symbol id="icon-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-        </symbol>
-        <symbol id="icon-compass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
-        </symbol>
-        <symbol id="icon-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-            <circle cx="12" cy="7" r="4"></circle>
-        </symbol>
-        <symbol id="icon-award" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="8" r="7"></circle>
-            <polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline>
-        </symbol>
-        <symbol id="icon-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-        </symbol>
-        <symbol id="icon-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
-            <path d="M5 3v4"></path>
-            <path d="M19 17v4"></path>
-            <path d="M3 5h4"></path>
-            <path d="M17 19h4"></path>
-        </symbol>
-        <symbol id="icon-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-        </symbol>
-        <symbol id="icon-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path>
-        </symbol>
-        <symbol id="icon-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
-            <rect x="9" y="9" width="6" height="6"></rect>
-            <line x1="9" y1="1" x2="9" y2="4"></line>
-            <line x1="15" y1="1" x2="15" y2="4"></line>
-            <line x1="9" y1="20" x2="9" y2="23"></line>
-            <line x1="15" y1="20" x2="15" y2="23"></line>
-            <line x1="20" y1="9" x2="23" y2="9"></line>
-            <line x1="20" y1="14" x2="23" y2="14"></line>
-            <line x1="1" y1="9" x2="4" y2="9"></line>
-            <line x1="1" y1="14" x2="4" y2="14"></line>
-        </symbol>
-        <symbol id="icon-skull" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="9" cy="12" r="1"></circle>
-            <circle cx="15" cy="12" r="1"></circle>
-            <path d="M8 20v2h8v-2"></path>
-            <path d="m12.5 17-.5-1-.5 1h1z"></path>
-            <path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20"></path>
-        </symbol>
-        <symbol id="icon-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </symbol>
-        <symbol id="icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-        </symbol>
-        <symbol id="icon-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-        </symbol>
-        <symbol id="icon-archive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="21 8 21 21 3 21 3 8"></polyline>
-            <rect x="1" y="3" width="22" height="5"></rect>
-            <line x1="10" y1="12" x2="14" y2="12"></line>
-        </symbol>
-        <symbol id="icon-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-        </symbol>
-        <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="20 6 9 17 4 12"></polyline>
-        </symbol>
-        <symbol id="icon-alert-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="8" x2="12" y2="12"></line>
-            <line x1="12" y1="16" x2="12.01" y2="16"></line>
-        </symbol>
-        <symbol id="icon-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="16" x2="12" y2="12"></line>
-            <line x1="12" y1="8" x2="12.01" y2="8"></line>
-        </symbol>
-        <symbol id="icon-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-        </symbol>
-        <symbol id="icon-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="19" y1="12" x2="5" y2="12"></line>
-            <polyline points="12 19 5 12 12 5"></polyline>
-        </symbol>
-        <symbol id="icon-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="22" y1="2" x2="11" y2="13"></line>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-        </symbol>
-        <symbol id="icon-dice" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="2" width="20" height="20" rx="5"></rect>
-            <circle cx="8.5" cy="8.5" r="1.5"></circle>
-            <circle cx="15.5" cy="8.5" r="1.5"></circle>
-            <circle cx="15.5" cy="15.5" r="1.5"></circle>
-            <circle cx="8.5" cy="15.5" r="1.5"></circle>
-            <circle cx="12" cy="12" r="1.5"></circle>
-        </symbol>
-        <symbol id="icon-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 3v5h5"></path>
-            <path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path>
-            <path d="M12 7v5l4 2"></path>
-        </symbol>
-    </svg>
-
+<body data-theme="cyberpunk" data-font="default">
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <div id="preview-badge" class="preview-badge" hidden>
-        <span class="preview-badge__dot"></span>
-        <span class="preview-badge__text">Тестовый режим</span>
-    </div>
+    <header class="app-header">
+        <div class="header-content">
+            <h1 class="logo-text">ПУТЬ <span class="logo-badge">4.0</span></h1>
+            <div class="header-status">
+                <span id="connection-status" class="status-dot online" title="Подключено"></span>
+                <span id="header-user-role" class="user-role-badge">Игрок</span>
+            </div>
+        </div>
+    </header>
 
-    <!-- Контейнер SPA приложения -->
-    <div id="app" class="app" hidden>
-        <header class="app-header">
-            <div class="app-header__content">
-                <div class="app-header__brand">
-                    <svg class="icon app-header__logo"><use href="#icon-sword"></use></svg>
-                    <span class="app-header__title">ПУТЬ</span>
-                    <span class="app-header__version">4.0</span>
+    <main class="app-main">
+        <!-- СТРАНИЦА: ГЛАВНАЯ -->
+        <section id="page-home" class="page-view active">
+            <div class="hero-banner">
+                <h2 class="hero-title">Создай свою историю</h2>
+                <p class="hero-subtitle">Бесконечные миры под управлением искусственного интеллекта</p>
+            </div>
+
+            <div class="genre-grid">
+                <div class="genre-card" data-genre="cyberpunk">
+                    <div class="genre-icon">⚡</div>
+                    <div class="genre-info">
+                        <div class="genre-title">Киберпанк</div>
+                        <div class="genre-desc">Неон, мегакорпорации и аугментации</div>
+                    </div>
                 </div>
-                <div class="app-header__actions">
-                    <button type="button" class="icon-btn" data-nav="settings" title="Настройки">
-                        <svg class="icon"><use href="#icon-settings"></use></svg>
-                    </button>
+                <div class="genre-card" data-genre="fantasy">
+                    <div class="genre-icon">⚔️</div>
+                    <div class="genre-info">
+                        <div class="genre-title">Тёмное фэнтези</div>
+                        <div class="genre-desc">Древняя магия, чудовища и гибель империй</div>
+                    </div>
+                </div>
+                <div class="genre-card" data-genre="noir">
+                    <div class="genre-icon">🕵️</div>
+                    <div class="genre-info">
+                        <div class="genre-title">Нуар-детектив</div>
+                        <div class="genre-desc">Дождь, тайны и мрачные тайны прошлого</div>
+                    </div>
+                </div>
+                <div class="genre-card" data-genre="scifi">
+                    <div class="genre-icon">🚀</div>
+                    <div class="genre-info">
+                        <div class="genre-title">Космоопера</div>
+                        <div class="genre-desc">Звёздные перелёты и инопланетные цивилизации</div>
+                    </div>
+                </div>
+                <div class="genre-card" data-genre="postapoc">
+                    <div class="genre-icon">☣️</div>
+                    <div class="genre-info">
+                        <div class="genre-title">Постапокалипсис</div>
+                        <div class="genre-desc">Пустоши, радиация и борьба за выживание</div>
+                    </div>
+                </div>
+                <div class="genre-card" data-genre="horror">
+                    <div class="genre-icon">👁️</div>
+                    <div class="genre-info">
+                        <div class="genre-title">Мистический хоррор</div>
+                        <div class="genre-desc">Необъяснимый ужас и древние сущности</div>
+                    </div>
                 </div>
             </div>
-        </header>
 
-        <main class="app-main">
-            <!-- Главная страница -->
-            <section id="page-home" class="page page--active" data-page="home">
-                <div class="hero-banner">
-                    <div class="hero-banner__art">
-                        <svg class="icon hero-banner__icon"><use href="#icon-compass"></use></svg>
-                    </div>
-                    <h1 class="hero-banner__title">Бесконечные истории</h1>
-                    <p class="hero-banner__subtitle">Текстовая литературная RPG под управлением ИИ.</p>
-                    <div class="hero-banner__cta">
-                        <button type="button" class="btn btn--primary btn--lg" data-nav="create">
-                            <svg class="icon"><use href="#icon-plus"></use></svg>
-                            <span>Новая история</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- 6 жанровых карточек для проверки test_home_genres_valid -->
-                <div class="home-genres-section">
-                    <div class="section-header">
-                        <h2 class="section-header__title">Популярные миры</h2>
-                    </div>
-                    <div class="genres-grid" id="home-genres">
-                        <div class="genre-card" data-genre="fantasy">Тёмное фэнтези</div>
-                        <div class="genre-card" data-genre="scifi">Космоопера</div>
-                        <div class="genre-card" data-genre="postapoc">Постапокалипсис</div>
-                        <div class="genre-card" data-genre="cyberpunk">Киберпанк</div>
-                        <div class="genre-card" data-genre="horror">Мистический хоррор</div>
-                        <div class="genre-card" data-genre="detective">Нуар-детектив</div>
-                    </div>
-                </div>
-
-                <div class="section-header">
-                    <h2 class="section-header__title">Недавние приключения</h2>
-                    <button type="button" class="link-btn" data-nav="stories">Все истории</button>
-                </div>
-
-                <div id="recent-stories" class="stories-list"></div>
-            </section>
-
-            <!-- Создание истории -->
-            <section id="page-create" class="page" data-page="create">
-                <div class="page-title">
-                    <h1>Создание истории</h1>
-                    <p>Выберите сеттинг, настроение и сложность вашего приключения</p>
-                </div>
-
-                <form id="create-story-form" class="form-stack">
+            <div class="card form-card">
+                <h3 class="card-title">Параметры новой истории</h3>
+                <form id="new-story-form" class="story-form">
                     <div class="form-group">
-                        <label for="story-title" class="form-label">Название приключения</label>
-                        <input type="text" id="story-title" name="story-title" class="form-input" placeholder="Название..." required minlength="3" maxlength="100">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="story-genre" class="form-label">Жанр</label>
-                        <select id="story-genre" name="story-genre" class="form-select">
-                            <option value="fantasy">Тёмное фэнтези</option>
-                            <option value="scifi">Научная фантастика</option>
-                            <option value="postapoc">Постапокалипсис</option>
+                        <label for="story-genre">Жанр повествования</label>
+                        <select id="story-genre" name="genre" class="form-control">
                             <option value="cyberpunk">Киберпанк</option>
+                            <option value="fantasy">Тёмное фэнтези</option>
+                            <option value="noir">Нуар-детектив</option>
+                            <option value="scifi">Космоопера</option>
+                            <option value="postapoc">Постапокалипсис</option>
                             <option value="horror">Мистический хоррор</option>
-                            <option value="detective">Нуар-детектив</option>
-                        </select>
-                        <div class="genre-grid" id="genre-selector"></div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="story-difficulty" class="form-label">Сложность</label>
-                        <select id="story-difficulty" name="story-difficulty" class="form-select">
-                            <option value="story">Повествование</option>
-                            <option value="classic">Классика D20</option>
-                            <option value="hardcore">Хардкор</option>
-                        </select>
-                        <div class="difficulty-options" id="difficulty-selector"></div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="story-length" class="form-label">Длина ответа</label>
-                        <select id="story-length" name="story-length" class="form-select">
-                            <option value="short">Краткие ответы</option>
-                            <option value="medium" selected>Средний литературный</option>
-                            <option value="long">Развёрнутые описания</option>
                         </select>
                     </div>
 
-                    <div class="form-group">
-                        <label for="story-perspective" class="form-label">Лицо повествования</label>
-                        <select id="story-perspective" name="story-perspective" class="form-select">
-                            <option value="second" selected>Второе лицо</option>
-                            <option value="first">Первое лицо</option>
-                            <option value="third">Третье лицо</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="story-style" class="form-label">Литературный стиль</label>
-                        <select id="story-style" name="story-style" class="form-select">
-                            <option value="literary" selected>Литературный роман</option>
-                            <option value="dark">Мрачный реализм</option>
-                            <option value="dynamic">Динамичный экшен</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="story-description" class="form-label">Описание предыстории</label>
-                        <textarea id="story-description" name="story-description" class="form-textarea" rows="3" placeholder="Предыстория героя..." maxlength="1000"></textarea>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="story-action" class="form-label">Первое действие</label>
-                        <input type="text" id="story-action" name="story-action" class="form-input" placeholder="С чего вы начинаете..." maxlength="500">
-                    </div>
-
-                    <div class="form-group" id="custom-prompt-group" hidden>
-                        <label for="story-custom-prompt" class="form-label">Свой мир</label>
-                        <textarea id="story-custom-prompt" name="story-custom-prompt" class="form-textarea" rows="4" maxlength="800"></textarea>
-                    </div>
-
-                    <div class="form-actions">
-                        <button type="submit" id="btn-submit-story" class="btn btn--primary btn--block btn--lg">
-                            <svg class="icon"><use href="#icon-sparkles"></use></svg>
-                            <span>Начать приключение</span>
-                        </button>
-                    </div>
-                </form>
-            </section>
-
-            <!-- Каталог историй -->
-            <section id="page-stories" class="page" data-page="stories">
-                <div class="page-title">
-                    <h1>Мои истории</h1>
-                    <p>Сохранённые хроники, архив и корзина</p>
-                </div>
-
-                <div class="search-box">
-                    <svg class="icon search-box__icon"><use href="#icon-search"></use></svg>
-                    <input type="search" id="stories-search" class="search-box__input" placeholder="Поиск по историям...">
-                </div>
-
-                <div class="folder-tabs" id="stories-folders">
-                    <button type="button" class="folder-tab folder-tab--active" data-folder="active">
-                        <svg class="icon"><use href="#icon-book"></use></svg>
-                        <span>Активные</span>
-                        <span class="folder-tab__badge" id="badge-count-active">0</span>
-                    </button>
-                    <button type="button" class="folder-tab" data-folder="favorites">
-                        <svg class="icon"><use href="#icon-star"></use></svg>
-                        <span>Избранное</span>
-                        <span class="folder-tab__badge" id="badge-count-favorites">0</span>
-                    </button>
-                    <button type="button" class="folder-tab" data-folder="archive">
-                        <svg class="icon"><use href="#icon-archive"></use></svg>
-                        <span>Архив</span>
-                        <span class="folder-tab__badge" id="badge-count-archive">0</span>
-                    </button>
-                    <button type="button" class="folder-tab" data-folder="trash">
-                        <svg class="icon"><use href="#icon-trash"></use></svg>
-                        <span>Корзина</span>
-                        <span class="folder-tab__badge" id="badge-count-trash">0</span>
-                    </button>
-                </div>
-
-                <div id="stories-catalog" class="stories-list"></div>
-                <div id="stories-pagination" class="pagination" hidden></div>
-            </section>
-
-            <!-- Игровой чат -->
-            <section id="page-chat" class="page" data-page="chat">
-                <div class="chat-header">
-                    <button type="button" class="icon-btn" data-nav="stories" title="Назад">
-                        <svg class="icon"><use href="#icon-arrow-left"></use></svg>
-                    </button>
-                    <div class="chat-header__info">
-                        <h2 id="chat-story-title" class="chat-header__title">Название истории</h2>
-                        <div class="chat-header__meta">
-                            <span id="chat-genre-badge" class="badge">Жанр</span>
-                            <span id="chat-status" class="chat-header__status">Ожидание хода</span>
-                            <span id="chat-status-text" class="chat-header__status" hidden>Ожидание хода</span>
+                    <div class="form-row">
+                        <div class="form-group col">
+                            <label for="story-difficulty">Сложность</label>
+                            <select id="story-difficulty" name="difficulty" class="form-control">
+                                <option value="easy">Лёгкая (больше шансов на успех)</option>
+                                <option value="medium" selected>Средняя (сбалансированная)</option>
+                                <option value="hard">Хардкор (высокий риск гибели)</option>
+                            </select>
+                        </div>
+                        <div class="form-group col">
+                            <label for="story-length">Формат</label>
+                            <select id="story-length" name="length" class="form-control">
+                                <option value="short">Короткий эпизод</option>
+                                <option value="medium" selected>Стандартная глава</option>
+                                <option value="long">Длинное приключение</option>
+                            </select>
                         </div>
                     </div>
-                    <div class="chat-header__actions">
-                        <button type="button" class="icon-btn" id="chat-branches" title="Ветвления">
-                            <svg class="icon"><use href="#icon-history"></use></svg>
-                        </button>
+
+                    <div class="form-row">
+                        <div class="form-group col">
+                            <label for="story-perspective">Лицо повествования</label>
+                            <select id="story-perspective" name="perspective" class="form-control">
+                                <option value="second" selected>На «Ты» (второе лицо)</option>
+                                <option value="first">На «Я» (первое лицо)</option>
+                                <option value="third">На «Он/Она» (третье лицо)</option>
+                            </select>
+                        </div>
+                        <div class="form-group col">
+                            <label for="story-style">Стиль речи мастера</label>
+                            <select id="story-style" name="style" class="form-control">
+                                <option value="atmospheric" selected>Атмосферный / Художественный</option>
+                                <option value="dynamic">Динамичный / Боевой</option>
+                                <option value="brief">Лаконичный / Быстрый</option>
+                            </select>
+                        </div>
                     </div>
-                </div>
 
-                <div id="chat-messages" class="chat-messages"></div>
-
-                <div class="chat-composer">
-                    <div id="chat-choices" class="chat-choices" hidden></div>
-                    <form id="chat-form" class="chat-form">
-                        <textarea id="chat-input" name="chat-input" class="chat-form__input" placeholder="Опишите ваше действие..." rows="1" maxlength="2000"></textarea>
-                        <button type="button" id="chat-dice" class="icon-btn chat-form__dice" title="D20">
-                            <svg class="icon"><use href="#icon-dice"></use></svg>
-                        </button>
-                        <button type="submit" id="chat-send" class="btn btn--primary chat-form__send" title="Отправить">
-                            <svg class="icon"><use href="#icon-send"></use></svg>
-                        </button>
-                    </form>
-                </div>
-            </section>
-
-            <!-- Профиль игрока -->
-            <section id="page-profile" class="page" data-page="profile">
-                <div class="profile-card">
-                    <div class="profile-card__avatar" id="profile-avatar">
-                        <svg class="icon"><use href="#icon-user"></use></svg>
+                    <div class="form-group">
+                        <label for="story-description">Предыстория / Имя персонажа (необязательно)</label>
+                        <textarea id="story-description" name="description" class="form-control" rows="2" maxlength="1000" placeholder="Например: Я наёмник с аугментированным глазом в поисках пропавшего чипа..."></textarea>
                     </div>
-                    <h2 id="profile-name" class="profile-card__name">Странник</h2>
-                    <div id="profile-role" class="badge badge--gold">Игрок</div>
-                    <div id="profile-role-badge" class="badge badge--gold" hidden>Игрок</div>
+
+                    <div class="form-group">
+                        <label for="story-action">Первое действие персонажа</label>
+                        <input type="text" id="story-action" name="action" class="form-control" maxlength="500" placeholder="С чего начинается ваше приключение?">
+                    </div>
+
+                    <button type="submit" id="btn-start-story" class="btn btn-primary btn-block">
+                        Начать путь
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- СТРАНИЦА: ЧАТ -->
+        <section id="page-chat" class="page-view">
+            <div class="chat-header-bar">
+                <div class="chat-meta">
+                    <span id="chat-title" class="chat-title-text">Новая хроника</span>
+                    <span id="chat-status" class="chat-status-text">Ожидание хода</span>
+                </div>
+                <div class="chat-tools">
+                    <button id="chat-branches" class="btn-icon" title="Ветви сюжета" type="button">🌿</button>
+                    <button id="chat-dice" class="btn-icon" title="Бросить кубик d20" type="button">🎲</button>
+                </div>
+            </div>
+
+            <div id="chat-messages" class="chat-messages-area"></div>
+
+            <div class="chat-input-bar">
+                <form id="chat-form" class="chat-input-form">
+                    <textarea id="chat-input" class="chat-input-control" rows="1" maxlength="2000" placeholder="Опишите ваши действия..."></textarea>
+                    <button id="chat-send" type="submit" class="btn-send" title="Отправить действие">➤</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- СТРАНИЦА: ПРОФИЛЬ -->
+        <section id="page-profile" class="page-view">
+            <div class="card profile-card">
+                <div class="profile-header">
+                    <div id="profile-avatar" class="profile-avatar-circle">👤</div>
+                    <div class="profile-user-info">
+                        <h3 id="profile-name" class="profile-user-name">Странник</h3>
+                        <span id="profile-role" class="profile-role-badge">Игрок</span>
+                    </div>
                 </div>
 
                 <div class="stats-grid">
-                    <div class="stat-card">
-                        <div class="stat-card__value" id="stat-stories">0</div>
-                        <div class="stat-card__value" id="stat-stories-count" hidden>0</div>
-                        <div class="stat-card__label">Историй создано</div>
+                    <div class="stat-box">
+                        <div id="stat-stories" class="stat-value">0</div>
+                        <div class="stat-label">Историй</div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-card__value" id="stat-messages">0</div>
-                        <div class="stat-card__value" id="stat-messages-count" hidden>0</div>
-                        <div class="stat-card__label">Ходов сделано</div>
+                    <div class="stat-box">
+                        <div id="stat-messages" class="stat-value">0</div>
+                        <div class="stat-label">Сообщений</div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-card__value" id="stat-achievements">0</div>
-                        <div class="stat-card__value" id="stat-achievements-count" hidden>0</div>
-                        <div class="stat-card__label">Достижений</div>
+                    <div class="stat-box">
+                        <div id="stat-achievements" class="stat-value">0</div>
+                        <div class="stat-label">Достижений</div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-card__value" id="stat-tokens">100K</div>
-                        <div class="stat-card__value" id="stat-tokens-limit" hidden>100K</div>
-                        <div class="stat-card__label">Дневной лимит</div>
+                    <div class="stat-box">
+                        <div id="stat-tokens" class="stat-value">0</div>
+                        <div class="stat-label">Токенов</div>
                     </div>
                 </div>
 
-                <div class="panel">
-                    <h3 class="panel__title">Инвайт-код доступа</h3>
-                    <form id="invite-form" class="form-inline">
-                        <input type="text" id="invite-code" name="invite-code" class="form-input" placeholder="INVITE-XXXX" required maxlength="32">
-                        <input type="text" id="invite-code-input" name="invite-code-input" class="form-input" placeholder="INVITE-XXXX" maxlength="32" hidden>
-                        <button type="submit" class="btn btn--secondary">Активировать</button>
-                    </form>
-                </div>
-            </section>
-
-            <!-- Каталог достижений -->
-            <section id="page-achievements" class="page" data-page="achievements">
-                <div class="page-title">
-                    <h1>Зал славы</h1>
-                    <p>Достижения и титулы за странствия</p>
-                </div>
-                <div id="achievements-catalog" class="achievements-grid"></div>
-            </section>
-
-            <!-- Настройки -->
-            <section id="page-settings" class="page" data-page="settings">
-                <div class="page-title">
-                    <h1>Настройки</h1>
-                    <p>Внешний вид, шрифт и параметры отображения</p>
-                </div>
-
-                <div class="panel settings-stack">
-                    <div class="setting-item">
-                        <div class="setting-item__label">
-                            <span class="setting-item__title">Цветовая тема</span>
-                        </div>
-                        <select id="setting-theme" name="setting-theme" class="form-select">
-                            <option value="midnight" data-theme="midnight">Полночь</option>
-                            <option value="telegram" data-theme="telegram">Telegram Dark</option>
-                            <option value="obsidian" data-theme="obsidian">Обсидиан</option>
-                            <option value="royal" data-theme="royal">Королевский пурпур</option>
-                            <option value="forest" data-theme="forest">Изумрудный лес</option>
-                            <option value="ocean" data-theme="ocean">Глубокий океан</option>
-                            <option value="crimson" data-theme="crimson">Багровая луна</option>
-                            <option value="light" data-theme="light">Светлый пергамент</option>
-                        </select>
-                    </div>
-
-                    <div class="setting-item">
-                        <div class="setting-item__label">
-                            <span class="setting-item__title">Шрифт книги</span>
-                        </div>
-                        <select id="setting-font" name="setting-font" class="form-select">
-                            <option value="default">Системный</option>
-                            <option value="literary">Литературный</option>
-                            <option value="mono">Терминал</option>
-                        </select>
-                    </div>
-
-                    <div class="setting-item">
-                        <div class="setting-item__label">
-                            <span class="setting-item__title">Анимации интерфейса</span>
-                        </div>
-                        <label class="toggle">
-                            <input type="checkbox" id="setting-animations" checked>
-                            <span class="toggle__slider"></span>
-                        </label>
+                <div class="referral-box">
+                    <label>Реферальный код</label>
+                    <div class="code-copy-row">
+                        <input type="text" id="invite-code" class="form-control" readonly value="RPG-START">
+                        <button id="btn-copy-invite" class="btn btn-secondary" type="button">Копировать</button>
                     </div>
                 </div>
-            </section>
+            </div>
+        </section>
 
-            <!-- Панель администратора (скрыта по умолчанию для теста test_admin_hidden_initially) -->
-            <section id="page-admin" class="page" data-page="admin" hidden>
-                <div class="page-title">
-                    <h1>Управление проектом</h1>
-                    <p>Статистика системы, ключи и лимиты</p>
+        <!-- СТРАНИЦА: ДОСТИЖЕНИЯ -->
+        <section id="page-achievements" class="page-view">
+            <div class="achievements-header">
+                <h3>Достижения хроники</h3>
+                <p>Открывайте уникальные подвиги в разных мирах</p>
+            </div>
+            <div id="achievements-list" class="achievements-grid"></div>
+        </section>
+
+        <!-- СТРАНИЦА: НАСТРОЙКИ -->
+        <section id="page-settings" class="page-view">
+            <div class="card settings-card">
+                <h3>Настройки интерфейса</h3>
+                <div class="form-group">
+                    <label for="setting-theme">Тема оформления</label>
+                    <select id="setting-theme" class="form-control">
+                        <option value="cyberpunk">Киберпанк</option>
+                        <option value="fantasy">Фэнтези</option>
+                        <option value="noir">Нуар</option>
+                        <option value="scifi">Космос</option>
+                        <option value="postapoc">Постапокалипсис</option>
+                        <option value="space">Глубокий космос</option>
+                        <option value="horror">Хоррор</option>
+                        <option value="retro">Ретро</option>
+                    </select>
                 </div>
-                <div class="panel" id="admin-panel-content">
-                    <p>Панель администратора.</p>
+
+                <div class="form-group">
+                    <label for="setting-font">Шрифт</label>
+                    <select id="setting-font" class="form-control">
+                        <option value="default">Стандартный системный</option>
+                        <option value="serif">Книжный с засечками</option>
+                        <option value="mono">Моноширинный терминал</option>
+                    </select>
                 </div>
-            </section>
-        </main>
+            </div>
+        </section>
 
-        <nav class="bottom-nav">
-            <button type="button" class="bottom-nav__item bottom-nav__item--active" data-nav="home">
-                <svg class="icon bottom-nav__icon"><use href="#icon-compass"></use></svg>
-                <span class="bottom-nav__label">Главная</span>
-            </button>
-            <button type="button" class="bottom-nav__item" data-nav="stories">
-                <svg class="icon bottom-nav__icon"><use href="#icon-book"></use></svg>
-                <span class="bottom-nav__label">Истории</span>
-            </button>
-            <button type="button" class="bottom-nav__item" data-nav="create">
-                <svg class="icon bottom-nav__icon"><use href="#icon-plus"></use></svg>
-                <span class="bottom-nav__label">Создать</span>
-            </button>
-            <button type="button" class="bottom-nav__item" data-nav="achievements">
-                <svg class="icon bottom-nav__icon"><use href="#icon-award"></use></svg>
-                <span class="bottom-nav__label">Награды</span>
-            </button>
-            <button type="button" class="bottom-nav__item" data-nav="profile">
-                <svg class="icon bottom-nav__icon"><use href="#icon-user"></use></svg>
-                <span class="bottom-nav__label">Профиль</span>
-            </button>
-            <button type="button" class="bottom-nav__item" id="admin-nav" data-nav="admin" hidden>
-                <svg class="icon bottom-nav__icon"><use href="#icon-settings"></use></svg>
-                <span class="bottom-nav__label">Админ</span>
-            </button>
-        </nav>
-    </div>
+        <!-- СТРАНИЦА: АДМИН-ПАНЕЛЬ -->
+        <section id="page-admin" class="page-view">
+            <div class="card admin-card">
+                <h3>Панель управления мирами</h3>
+                <p>Доступно только администраторам системы.</p>
+                <div id="admin-stats-container" class="admin-stats-box"></div>
+            </div>
+        </section>
+    </main>
 
-    <!-- Модальные диалоги -->
-    <div id="dialog-rename" class="modal-backdrop" hidden>
-        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-rename-title">
-            <div class="modal__header">
-                <h3 id="dialog-rename-title" class="modal__title">Переименовать историю</h3>
-                <button type="button" class="icon-btn" data-dialog-close title="Закрыть">
-                    <svg class="icon"><use href="#icon-x"></use></svg>
-                </button>
-            </div>
-            <form id="dialog-rename-form">
-                <div class="modal__body">
-                    <input type="text" id="dialog-rename-input" class="form-input" required minlength="3" maxlength="100">
-                </div>
-                <div class="modal__footer">
-                    <button type="button" class="btn btn--secondary" data-dialog-close>Отмена</button>
-                    <button type="submit" class="btn btn--primary">Сохранить</button>
-                </div>
-            </form>
-        </div>
-    </div>
+    <nav class="bottom-nav">
+        <button id="nav-home" class="nav-item active" data-page="home" type="button">
+            <span class="nav-icon">🏠</span>
+            <span class="nav-label">Миры</span>
+        </button>
+        <button id="nav-chat" class="nav-item" data-page="chat" type="button">
+            <span class="nav-icon">💬</span>
+            <span class="nav-label">Чат</span>
+        </button>
+        <button id="nav-profile" class="nav-item" data-page="profile" type="button">
+            <span class="nav-icon">👤</span>
+            <span class="nav-label">Профиль</span>
+        </button>
+        <button id="nav-achievements" class="nav-item" data-page="achievements" type="button">
+            <span class="nav-icon">🏆</span>
+            <span class="nav-label">Подвиги</span>
+        </button>
+        <button id="nav-settings" class="nav-item" data-page="settings" type="button">
+            <span class="nav-icon">⚙️</span>
+            <span class="nav-label">Опции</span>
+        </button>
+        <button id="admin-nav" class="nav-item" data-page="admin" type="button" hidden>
+            <span class="nav-icon">🛡️</span>
+            <span class="nav-label">Админ</span>
+        </button>
+    </nav>
 
-    <div id="dialog-delete" class="modal-backdrop" hidden>
-        <div class="modal modal--danger" role="dialog" aria-modal="true" aria-labelledby="dialog-delete-title">
-            <div class="modal__header">
-                <h3 id="dialog-delete-title" class="modal__title">Удалить навсегда?</h3>
-                <button type="button" class="icon-btn" data-dialog-close title="Закрыть">
-                    <svg class="icon"><use href="#icon-x"></use></svg>
-                </button>
-            </div>
-            <div class="modal__body">
-                <p>История будет стёрта без возможности восстановления.</p>
-            </div>
-            <div class="modal__footer">
-                <button type="button" class="btn btn--secondary" data-dialog-close>Отмена</button>
-                <button type="button" id="btn-confirm-delete" class="btn btn--danger">Удалить навсегда</button>
-            </div>
-        </div>
-    </div>
-
-    <div id="dialog-confirm-trash" class="modal-backdrop" hidden>
-        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-trash-title">
-            <div class="modal__header">
-                <h3 id="dialog-trash-title" class="modal__title">Переместить в корзину?</h3>
-                <button type="button" class="icon-btn" data-dialog-close title="Закрыть">
-                    <svg class="icon"><use href="#icon-x"></use></svg>
-                </button>
-            </div>
-            <div class="modal__body">
-                <p>История будет перемещена в корзину.</p>
-            </div>
-            <div class="modal__footer">
-                <button type="button" class="btn btn--secondary" data-dialog-close>Отмена</button>
-                <button type="button" id="btn-confirm-trash" class="btn btn--secondary">В корзину</button>
-            </div>
-        </div>
-    </div>
-
-    <script type="module" src="./js/app.js"></script>
+    <script type="module" src="js/app.js"></script>
 </body>
 </html>
