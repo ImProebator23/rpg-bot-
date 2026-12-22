@@ -1,901 +1,218 @@
+/**
+ * Путь: Бесконечная RPG 4.0
+ * Адаптивные стили для мобильных и планшетных устройств.
+ */
+
 :root {
-    --safe-top: max(
-        env(safe-area-inset-top, 0px),
-        var(--tg-safe-area-inset-top, 0px)
-    );
-
-    --safe-bottom: max(
-        env(safe-area-inset-bottom, 0px),
-        var(--tg-safe-area-inset-bottom, 0px)
-    );
-
-    --safe-left: max(
-        env(safe-area-inset-left, 0px),
-        var(--tg-safe-area-inset-left, 0px)
-    );
-
-    --safe-right: max(
-        env(safe-area-inset-right, 0px),
-        var(--tg-safe-area-inset-right, 0px)
-    );
-
-    --content-safe-top: var(
-        --tg-content-safe-area-inset-top,
-        0px
-    );
-
-    --content-safe-bottom: var(
-        --tg-content-safe-area-inset-bottom,
-        0px
-    );
-
-    --bottom-nav-height: 76px;
+    --safe-area-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
+    --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+    --content-safe-top: var(--tg-content-safe-area-inset-top, 0px);
+    --content-safe-bottom: var(--tg-content-safe-area-inset-bottom, 0px);
+    --bottom-nav-height: 64px;
 }
 
-@media (min-width: 1600px) {
-    :root {
-        --sidebar-width: 285px;
-        --content-width: 1320px;
-    }
-
+/* ПЛАНШЕТЫ И ТЕЛЕФОНЫ (860px) */
+@media (max-width: 860px) {
     .sidebar {
-        padding: 36px 25px 28px;
+        display: none !important;
     }
 
-    .hero {
-        min-height: 420px;
+    .main-content {
+        margin-left: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
     }
 
-    .hero-content {
-        padding: 60px;
-    }
-
-    .genre-card {
-        min-height: 180px;
-        padding: 26px;
-    }
-}
-
-@media (max-width: 1250px) {
-    :root {
-        --sidebar-width: 235px;
-    }
-
-    .sidebar {
-        padding-right: 15px;
-        padding-left: 15px;
-    }
-
-    .page-container {
-        padding-right: 28px;
-        padding-left: 28px;
+    .mobile-brand {
+        display: inline-flex !important;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 1.15rem;
+        color: var(--text);
+        text-decoration: none;
     }
 
     .topbar {
-        padding-right: 28px;
-        padding-left: 28px;
+        padding: 0 16px;
+        height: 64px;
     }
 
-    .hero-content {
-        padding: 42px;
+    .page-container {
+        padding: 16px 14px calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 20px);
+        width: 100%;
+        max-width: 100%;
     }
 
     .hero {
-        min-height: 350px;
+        min-height: 260px;
     }
 
-    .genre-card {
-        min-height: 150px;
-        padding: 19px;
+    .hero-content {
+        padding: 24px 18px;
+    }
+
+    .hero-content h2 {
+        font-size: 1.6rem;
     }
 
     .stats-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-}
 
-@media (max-width: 1050px) {
-    :root {
-        --sidebar-width: 215px;
+    .story-list {
+        grid-template-columns: 1fr;
     }
 
-    .brand {
-        gap: 10px;
-        padding: 0 3px;
+    .bottom-nav {
+        display: grid !important;
+        grid-template-columns: repeat(5, 1fr);
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: calc(var(--bottom-nav-height) + var(--safe-area-bottom));
+        background-color: var(--sidebar);
+        border-top: 1px solid var(--border);
+        z-index: 50;
+        padding-bottom: var(--safe-area-bottom);
     }
 
-    .brand-emblem {
-        width: 43px;
-        height: 43px;
+    .bottom-nav-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 6px 0;
+        transition: color var(--transition);
     }
 
-    .brand-emblem .icon {
+    .bottom-nav-item.active {
+        color: var(--accent-light);
+    }
+
+    .bottom-nav-item .icon {
+        width: 22px;
+        height: 22px;
+    }
+
+    .bottom-create .icon {
         width: 26px;
         height: 26px;
+        color: var(--accent-light);
     }
 
-    .brand-text strong {
-        font-size: 22px;
+    .toast-container {
+        bottom: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 12px);
+        right: 14px;
+        left: 14px;
+        max-width: 100%;
     }
+}
 
-    .brand-text small {
-        font-size: 11px;
-    }
-
-    .sidebar-create {
-        padding: 13px 10px;
-        font-size: 14px;
-    }
-
-    .nav-item {
-        padding: 12px;
-        font-size: 14px;
-        gap: 10px;
-    }
-
-    .page-container,
-    .topbar {
-        padding-right: 22px;
-        padding-left: 22px;
-    }
-
-    .hero-content {
-        padding: 35px;
-    }
-
-    .hero h1 {
-        font-size: 44px;
-    }
-
-    .hero p {
-        max-width: 360px;
+/* СМАРТФОНЫ (600px) */
+@media (max-width: 600px) {
+    .form-grid {
+        grid-template-columns: 1fr;
     }
 
     .genre-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .theme-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-}
-
-@media (max-width: 860px) {
-    :root {
-        --sidebar-width: 0px;
-        --topbar-height: 68px;
-    }
-
-    body {
-        padding-top: calc(
-            var(--safe-top) + var(--content-safe-top)
-        );
-    }
-
-    .sidebar {
-        display: none;
-    }
-
-    .main-content {
-        margin-left: 0;
-    }
-
-    .topbar {
-        min-height: var(--topbar-height);
-        padding-right: calc(22px + var(--safe-right));
-        padding-left: calc(22px + var(--safe-left));
-    }
-
-    .page-heading {
-        display: none;
-    }
-
-    .mobile-brand {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        color: var(--text);
-        font-family: var(--font-display);
-        font-size: 23px;
-        font-weight: 700;
-        letter-spacing: .13em;
-    }
-
-    .mobile-brand .icon {
-        width: 29px;
-        height: 29px;
-        color: var(--accent-light);
-    }
-
-    .page-container {
-        padding-top: 8px;
-
-        padding-right: calc(
-            22px + var(--safe-right)
-        );
-
-        padding-left: calc(
-            22px + var(--safe-left)
-        );
-
-        padding-bottom: calc(
-            var(--bottom-nav-height)
-            + var(--safe-bottom)
-            + var(--content-safe-bottom)
-            + 35px
-        );
-    }
-
-    .bottom-nav {
-        position: fixed;
-        right: 0;
-        bottom: 0;
-        left: 0;
-        z-index: 80;
-
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        align-items: center;
-
-        min-height: calc(
-            var(--bottom-nav-height)
-            + var(--safe-bottom)
-            + var(--content-safe-bottom)
-        );
-
-        padding-top: 7px;
-
-        padding-bottom: calc(
-            7px
-            + var(--safe-bottom)
-            + var(--content-safe-bottom)
-        );
-
-        padding-left: calc(8px + var(--safe-left));
-        padding-right: calc(8px + var(--safe-right));
-
-        background: var(--sidebar);
-        border-top: 1px solid var(--border);
-
-        box-shadow: 0 -5px 30px rgba(0, 0, 0, .1);
-    }
-
-    .bottom-nav a {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        min-height: 55px;
-        min-width: 0;
-        gap: 4px;
-        color: var(--muted);
-        font-size: 11px;
-        font-weight: 500;
-        line-height: 1.2;
-        text-align: center;
-    }
-
-    .bottom-nav a.active {
-        color: var(--accent-light);
-    }
-
-    .bottom-nav a > .icon {
-        width: 23px;
-        height: 23px;
-    }
-
-    .bottom-nav .bottom-create {
-        color: var(--accent-light);
-    }
-
-    .bottom-create-icon {
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        margin-top: -12px;
-        border-radius: 15px;
-        color: var(--on-accent);
-        background: var(--button-gradient);
-        box-shadow: 0 6px 18px var(--accent-shadow);
-    }
-
-    .bottom-create-icon .icon {
-        width: 26px;
-        height: 26px;
-        stroke-width: 2;
-    }
-
-    .bottom-nav .bottom-create.active .bottom-create-icon {
-        outline: 2px solid var(--accent-light);
-        outline-offset: 3px;
-    }
-
-    .hero {
-        min-height: 350px;
-        border-radius: 25px;
-    }
-
-    .hero-content {
-        padding: 37px;
-    }
-
-    .hero h1 {
-        font-size: clamp(36px, 6vw, 48px);
-    }
-
-    .hero p {
-        max-width: 380px;
-    }
-
-    .form-panel,
-    .settings-panel {
-        padding: 24px;
-    }
-
-    .toast-container {
-        right: 18px;
-        left: 18px;
-        bottom: calc(
-            var(--bottom-nav-height)
-            + var(--safe-bottom)
-            + var(--content-safe-bottom)
-            + 15px
-        );
-        max-width: none;
-    }
-
-    .chat-page {
-        height: calc(
-            var(--tg-viewport-height, 100dvh)
-            - var(--safe-top)
-            - var(--content-safe-top)
-            - var(--topbar-height)
-            - var(--bottom-nav-height)
-            - var(--safe-bottom)
-            - var(--content-safe-bottom)
-            - 20px
-        );
-    }
-}
-
-@media (max-width: 600px) {
-    :root {
-        --topbar-height: 63px;
-        --bottom-nav-height: 71px;
-        --radius-md: 16px;
-        --radius-lg: 20px;
-        --radius-xl: 24px;
-    }
-
-    .topbar {
-        padding-right: calc(16px + var(--safe-right));
-        padding-left: calc(16px + var(--safe-left));
-    }
-
-    .page-container {
-        padding-right: calc(16px + var(--safe-right));
-        padding-left: calc(16px + var(--safe-left));
-    }
-
-    .topbar-actions {
-        gap: 8px;
-    }
-
-    .profile-chip {
-        padding: 4px;
-        background: transparent;
-        border-color: transparent;
-    }
-
-    .profile-name {
-        display: none;
-    }
-
-    .avatar {
-        width: 37px;
-        height: 37px;
-    }
-
-    .avatar-large {
-        width: 64px;
-        height: 64px;
-        font-size: 26px;
-    }
-
-    .icon-button {
-        width: 44px;
-        height: 44px;
-        border-radius: 13px;
-    }
-
-    .topbar .icon-button {
-        background: transparent;
-        border-color: transparent;
-    }
-
-    .mobile-brand {
-        font-size: 21px;
-    }
-
-    .hero {
-        min-height: 370px;
-        align-items: flex-end;
-        border-radius: 23px;
-    }
-
-    .hero-art {
-        opacity: .9;
-    }
-
-    .hero-shade {
-        background:
-            linear-gradient(
-                0deg,
-                rgba(12, 12, 28, .98) 0%,
-                rgba(15, 13, 31, .86) 45%,
-                rgba(15, 13, 31, .15) 100%
-            ),
-            linear-gradient(
-                90deg,
-                rgba(13, 13, 29, .28),
-                transparent
-            );
-    }
-
-    .hero-content {
-        width: 100%;
-        padding: 85px 24px 27px;
-    }
-
-    .hero h1 {
-        margin-top: 12px;
-        font-size: clamp(34px, 7.7vw, 43px);
-        line-height: 1.13;
-    }
-
-    .hero p {
-        margin-top: 14px;
-        font-size: 14px;
-        line-height: 1.6;
-    }
-
     .hero-actions {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 10px;
-        margin-top: 23px;
+        flex-direction: column;
+        width: 100%;
     }
 
     .hero-actions .button {
         width: 100%;
     }
 
-    .button {
-        min-height: 48px;
-        padding: 13px 17px;
-        font-size: 14px;
-        border-radius: 13px;
-    }
-
-    .section-heading {
-        margin-top: 29px;
-        margin-bottom: 15px;
-        gap: 10px;
-    }
-
-    .section-heading h1,
-    .page-title h1 {
-        font-size: 28px;
-    }
-
-    .section-heading h2 {
-        font-size: 23px;
-    }
-
-    .section-heading .button {
-        flex-shrink: 0;
-    }
-
-    .eyebrow {
-        font-size: 10px;
-        letter-spacing: .13em;
-    }
-
-    .text-link {
-        font-size: 13px;
-    }
-
-    .genre-grid {
+    .theme-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 11px;
-    }
-
-    .genre-card {
-        min-height: 147px;
-        padding: 16px;
-        border-radius: 16px;
-    }
-
-    .genre-symbol {
-        font-size: 31px;
-        margin-bottom: 10px;
-    }
-
-    .genre-card strong {
-        font-size: 16px;
-        line-height: 1.3;
-    }
-
-    .genre-card small {
-        font-size: 12px;
-        line-height: 1.45;
-    }
-
-    .empty-state {
-        min-height: 210px;
-        padding: 32px 19px;
-    }
-
-    .empty-state h3 {
-        font-size: 18px;
-    }
-
-    .empty-state p {
-        font-size: 14px;
-    }
-
-    .empty-icon {
-        width: 38px;
-        height: 38px;
-    }
-
-    .page-title {
-        margin: 10px 0 21px;
-        gap: 8px;
-    }
-
-    .page-title p {
-        font-size: 14px;
-    }
-
-    .form-panel,
-    .settings-panel {
-        padding: 18px;
-    }
-
-    .form-panel {
-        gap: 20px;
-    }
-
-    .form-grid {
-        grid-template-columns: 1fr;
-        gap: 18px;
-    }
-
-    .field label {
-        font-size: 14px;
-    }
-
-    .field-footer {
-        font-size: 11px;
-    }
-
-    .advanced-settings summary {
-        padding: 15px;
-        font-size: 14px;
-    }
-
-    .advanced-content {
-        padding: 5px 13px 16px;
-    }
-
-    input:not([type="checkbox"]):not([type="range"]),
-    textarea,
-    select {
-        font-size: 16px;
-        padding: 13px;
-    }
-
-    .search-box input[type="search"] {
-        padding-left: 46px;
-    }
-
-    .folder-tabs {
-        margin-right: -4px;
-        margin-left: -4px;
-        padding-right: 4px;
-        padding-left: 4px;
-    }
-
-    .folder-tabs button {
-        min-height: 44px;
-        padding: 10px 15px;
-        font-size: 13px;
     }
 
     .profile-card {
-        gap: 16px;
-        padding: 20px;
+        flex-direction: column;
+        text-align: center;
     }
 
-    .profile-card h2 {
-        font-size: 21px;
-    }
-
-    .profile-card p {
-        font-size: 13px;
-    }
-
-    .stats-grid {
-        gap: 12px;
-        margin: 15px 0;
-    }
-
-    .stat-card {
-        padding: 17px;
-        gap: 9px;
-    }
-
-    .stat-card span {
-        font-size: 13px;
-    }
-
-    .stat-card strong {
-        font-size: 25px;
-    }
-
-    .menu-panel {
-        padding: 0 17px;
-    }
-
-    .menu-row,
-    .setting-row {
-        gap: 12px;
-        font-size: 14px;
-        padding: 17px 0;
-    }
-
-    .theme-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 11px;
-    }
-
-    .theme-preview {
-        min-height: 72px;
-    }
-
-    .theme-option {
-        font-size: 13px;
-    }
-
-    .range-control {
-        gap: 7px;
-    }
-
-    .range-control input {
-        width: 25vw;
-    }
-
-    .reading-preview {
-        padding: 16px;
-    }
-
-    .chat-header {
-        padding: 14px;
-    }
-
-    .chat-header h2 {
-        font-size: 18px;
-    }
-
-    .chat-header .button {
-        min-height: 42px;
-        padding: 10px 12px;
-    }
-
-    .game-information {
-        gap: 8px 15px;
-        padding: 10px 3px;
-        font-size: 12px;
-    }
-
-    .chat-composer {
-        padding: 9px;
-    }
-
-    .chat-input-row {
-        gap: 7px;
-    }
-
-    .chat-input-row textarea {
-        font-size: 16px;
-        min-height: 45px;
-        max-height: 145px;
-        padding: 10px 12px;
-    }
-
-    .chat-input-row .icon-button {
-        width: 44px;
-        height: 44px;
-    }
-
-    .toast-container {
-        right: 14px;
-        left: 14px;
+    .profile-avatar {
+        margin: 0 auto;
     }
 }
 
+/* КОМПАКТНЫЕ СМАРТФОНЫ (380px) */
 @media (max-width: 380px) {
-    .topbar {
-        padding-right: calc(12px + var(--safe-right));
-        padding-left: calc(12px + var(--safe-left));
+    :root {
+        --game-font-size: 15px;
     }
 
     .page-container {
-        padding-right: calc(12px + var(--safe-right));
-        padding-left: calc(12px + var(--safe-left));
+        padding: 12px 10px calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 16px);
     }
 
-    .hero-content {
-        padding: 85px 19px 23px;
+    .panel {
+        padding: 16px 12px;
     }
 
-    .hero h1 {
-        font-size: 32px;
-    }
-
-    .hero p {
-        font-size: 13px;
-    }
-
-    .genre-card {
-        min-height: 140px;
-        padding: 13px;
-    }
-
-    .genre-card strong {
-        font-size: 15px;
-    }
-
-    .genre-card small {
-        font-size: 11px;
-    }
-
-    .section-heading h2 {
-        font-size: 21px;
-    }
-
-    .section-heading h1 {
-        font-size: 24px;
-    }
-
-    .bottom-nav a {
-        font-size: 10px;
-    }
-
-    .bottom-nav {
-        padding-right: 4px;
-        padding-left: 4px;
-    }
-
-    .form-panel,
-    .settings-panel {
-        padding: 14px;
-    }
-
-    .theme-option {
-        font-size: 12px;
+    .stats-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
     }
 
     .stat-card {
-        padding: 14px;
+        padding: 12px 6px;
     }
 
-    .setting-row {
-        flex-wrap: wrap;
+    .stat-card strong {
+        font-size: 1.2rem;
     }
 
-    .range-control input {
-        width: 110px;
+    .genre-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .genre-card {
+        padding: 12px 10px;
+    }
+
+    .hero-content {
+        padding: 18px 12px;
+    }
+
+    .hero-content h2 {
+        font-size: 1.35rem;
     }
 }
 
+/* МИНИМАЛЬНЫЙ РАЗМЕР (320px) */
 @media (max-width: 320px) {
     .genre-grid {
         grid-template-columns: 1fr;
     }
 
-    .genre-card {
-        min-height: 125px;
+    .topbar {
+        padding: 0 10px;
     }
 
-    .hero h1 {
-        font-size: 29px;
-    }
-
-    .bottom-nav a {
-        font-size: 9px;
-    }
-
-    .bottom-create-icon {
-        width: 40px;
-        height: 40px;
-    }
-
-    .section-heading {
-        flex-wrap: wrap;
-    }
-
-    .profile-card {
-        flex-wrap: wrap;
+    .topbar h1 {
+        font-size: 1.1rem;
     }
 }
 
-@media (orientation: landscape) and (max-height: 550px) {
-    :root {
-        --topbar-height: 55px;
-        --bottom-nav-height: 58px;
-    }
-
-    .bottom-nav a {
-        min-height: 43px;
-        gap: 3px;
-        font-size: 10px;
-    }
-
-    .bottom-create-icon {
-        width: 36px;
-        height: 36px;
-        margin-top: -7px;
-    }
-
-    .hero {
-        min-height: 290px;
-    }
-
-    .hero-content {
-        padding: 28px;
-    }
-
-    .hero h1 {
-        font-size: 35px;
-    }
-
-    .chat-page {
-        min-height: 240px;
-    }
-}
-
-@media (pointer: coarse) {
-    .button,
-    .icon-button,
-    .folder-tabs button,
-    .theme-option,
-    .nav-item,
-    .menu-row {
-        touch-action: manipulation;
-    }
-
-    .chat-messages,
-    .folder-tabs,
-    .sidebar {
-        -webkit-overflow-scrolling: touch;
-    }
-}
-
-@media (forced-colors: active) {
-    .button,
-    .panel,
-    .genre-card,
-    .theme-option,
-    .icon-button {
-        border: 1px solid CanvasText;
-    }
-
-    .nav-item.active,
-    .theme-option.selected {
-        outline: 2px solid Highlight;
+/* ПОДДЕРЖКА УМЕНЬШЕНИЯ АНИМАЦИЙ */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
     }
 }
