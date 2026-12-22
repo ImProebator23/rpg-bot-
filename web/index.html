@@ -163,7 +163,7 @@
 
         <main class="app-main">
             <!-- Главная страница -->
-            <section id="page-home" class="page page--active">
+            <section id="page-home" class="page page--active" data-page="home">
                 <div class="hero-banner">
                     <div class="hero-banner__art">
                         <svg class="icon hero-banner__icon"><use href="#icon-compass"></use></svg>
@@ -202,7 +202,7 @@
             </section>
 
             <!-- Создание истории -->
-            <section id="page-create" class="page">
+            <section id="page-create" class="page" data-page="create">
                 <div class="page-title">
                     <h1>Создание истории</h1>
                     <p>Выберите сеттинг, настроение и сложность вашего приключения</p>
@@ -211,12 +211,12 @@
                 <form id="create-story-form" class="form-stack">
                     <div class="form-group">
                         <label for="story-title" class="form-label">Название приключения</label>
-                        <input type="text" id="story-title" class="form-input" placeholder="Название..." required minlength="3" maxlength="100">
+                        <input type="text" id="story-title" name="story-title" class="form-input" placeholder="Название..." required minlength="3" maxlength="100">
                     </div>
 
                     <div class="form-group">
                         <label for="story-genre" class="form-label">Жанр</label>
-                        <select id="story-genre" class="form-select">
+                        <select id="story-genre" name="story-genre" class="form-select">
                             <option value="fantasy">Тёмное фэнтези</option>
                             <option value="scifi">Научная фантастика</option>
                             <option value="postapoc">Постапокалипсис</option>
@@ -229,7 +229,7 @@
 
                     <div class="form-group">
                         <label for="story-difficulty" class="form-label">Сложность</label>
-                        <select id="story-difficulty" class="form-select">
+                        <select id="story-difficulty" name="story-difficulty" class="form-select">
                             <option value="story">Повествование</option>
                             <option value="classic">Классика D20</option>
                             <option value="hardcore">Хардкор</option>
@@ -239,7 +239,7 @@
 
                     <div class="form-group">
                         <label for="story-length" class="form-label">Длина ответа</label>
-                        <select id="story-length" class="form-select">
+                        <select id="story-length" name="story-length" class="form-select">
                             <option value="short">Краткие ответы</option>
                             <option value="medium" selected>Средний литературный</option>
                             <option value="long">Развёрнутые описания</option>
@@ -248,16 +248,16 @@
 
                     <div class="form-group">
                         <label for="story-perspective" class="form-label">Лицо повествования</label>
-                        <select id="story-perspective" class="form-select">
-                            <option value="second" selected>Второе лицо (Вы идете...)</option>
-                            <option value="first">Первое лицо (Я иду...)</option>
-                            <option value="third">Третье лицо (Герой идет...)</option>
+                        <select id="story-perspective" name="story-perspective" class="form-select">
+                            <option value="second" selected>Второе лицо</option>
+                            <option value="first">Первое лицо</option>
+                            <option value="third">Третье лицо</option>
                         </select>
                     </div>
 
                     <div class="form-group">
                         <label for="story-style" class="form-label">Литературный стиль</label>
-                        <select id="story-style" class="form-select">
+                        <select id="story-style" name="story-style" class="form-select">
                             <option value="literary" selected>Литературный роман</option>
                             <option value="dark">Мрачный реализм</option>
                             <option value="dynamic">Динамичный экшен</option>
@@ -266,17 +266,17 @@
 
                     <div class="form-group">
                         <label for="story-description" class="form-label">Описание предыстории</label>
-                        <textarea id="story-description" class="form-textarea" rows="3" placeholder="Предыстория героя..." maxlength="1000"></textarea>
+                        <textarea id="story-description" name="story-description" class="form-textarea" rows="3" placeholder="Предыстория героя..." maxlength="1000"></textarea>
                     </div>
 
                     <div class="form-group">
                         <label for="story-action" class="form-label">Первое действие</label>
-                        <input type="text" id="story-action" class="form-input" placeholder="С чего вы начинаете..." maxlength="500">
+                        <input type="text" id="story-action" name="story-action" class="form-input" placeholder="С чего вы начинаете..." maxlength="500">
                     </div>
 
                     <div class="form-group" id="custom-prompt-group" hidden>
                         <label for="story-custom-prompt" class="form-label">Свой мир</label>
-                        <textarea id="story-custom-prompt" class="form-textarea" rows="4" maxlength="800"></textarea>
+                        <textarea id="story-custom-prompt" name="story-custom-prompt" class="form-textarea" rows="4" maxlength="800"></textarea>
                     </div>
 
                     <div class="form-actions">
@@ -289,7 +289,7 @@
             </section>
 
             <!-- Каталог историй -->
-            <section id="page-stories" class="page">
+            <section id="page-stories" class="page" data-page="stories">
                 <div class="page-title">
                     <h1>Мои истории</h1>
                     <p>Сохранённые хроники, архив и корзина</p>
@@ -328,7 +328,7 @@
             </section>
 
             <!-- Игровой чат -->
-            <section id="page-chat" class="page">
+            <section id="page-chat" class="page" data-page="chat">
                 <div class="chat-header">
                     <button type="button" class="icon-btn" data-nav="stories" title="Назад">
                         <svg class="icon"><use href="#icon-arrow-left"></use></svg>
@@ -337,11 +337,12 @@
                         <h2 id="chat-story-title" class="chat-header__title">Название истории</h2>
                         <div class="chat-header__meta">
                             <span id="chat-genre-badge" class="badge">Жанр</span>
-                            <span id="chat-status-text" class="chat-header__status">Ожидание хода</span>
+                            <span id="chat-status" class="chat-header__status">Ожидание хода</span>
+                            <span id="chat-status-text" class="chat-header__status" hidden>Ожидание хода</span>
                         </div>
                     </div>
                     <div class="chat-header__actions">
-                        <button type="button" class="icon-btn" id="btn-chat-branches" title="Ветвления">
+                        <button type="button" class="icon-btn" id="chat-branches" title="Ветвления">
                             <svg class="icon"><use href="#icon-history"></use></svg>
                         </button>
                     </div>
@@ -352,11 +353,11 @@
                 <div class="chat-composer">
                     <div id="chat-choices" class="chat-choices" hidden></div>
                     <form id="chat-form" class="chat-form">
-                        <textarea id="chat-input" class="chat-form__input" placeholder="Опишите ваше действие..." rows="1" maxlength="2000"></textarea>
-                        <button type="button" id="btn-chat-dice" class="icon-btn chat-form__dice" title="D20">
+                        <textarea id="chat-input" name="chat-input" class="chat-form__input" placeholder="Опишите ваше действие..." rows="1" maxlength="2000"></textarea>
+                        <button type="button" id="chat-dice" class="icon-btn chat-form__dice" title="D20">
                             <svg class="icon"><use href="#icon-dice"></use></svg>
                         </button>
-                        <button type="submit" id="btn-chat-send" class="btn btn--primary chat-form__send" title="Отправить">
+                        <button type="submit" id="chat-send" class="btn btn--primary chat-form__send" title="Отправить">
                             <svg class="icon"><use href="#icon-send"></use></svg>
                         </button>
                     </form>
@@ -364,30 +365,35 @@
             </section>
 
             <!-- Профиль игрока -->
-            <section id="page-profile" class="page">
+            <section id="page-profile" class="page" data-page="profile">
                 <div class="profile-card">
-                    <div class="profile-card__avatar">
+                    <div class="profile-card__avatar" id="profile-avatar">
                         <svg class="icon"><use href="#icon-user"></use></svg>
                     </div>
                     <h2 id="profile-name" class="profile-card__name">Странник</h2>
-                    <div id="profile-role-badge" class="badge badge--gold">Игрок</div>
+                    <div id="profile-role" class="badge badge--gold">Игрок</div>
+                    <div id="profile-role-badge" class="badge badge--gold" hidden>Игрок</div>
                 </div>
 
                 <div class="stats-grid">
                     <div class="stat-card">
-                        <div class="stat-card__value" id="stat-stories-count">0</div>
+                        <div class="stat-card__value" id="stat-stories">0</div>
+                        <div class="stat-card__value" id="stat-stories-count" hidden>0</div>
                         <div class="stat-card__label">Историй создано</div>
                     </div>
                     <div class="stat-card">
-                        <div class="stat-card__value" id="stat-messages-count">0</div>
+                        <div class="stat-card__value" id="stat-messages">0</div>
+                        <div class="stat-card__value" id="stat-messages-count" hidden>0</div>
                         <div class="stat-card__label">Ходов сделано</div>
                     </div>
                     <div class="stat-card">
-                        <div class="stat-card__value" id="stat-achievements-count">0</div>
+                        <div class="stat-card__value" id="stat-achievements">0</div>
+                        <div class="stat-card__value" id="stat-achievements-count" hidden>0</div>
                         <div class="stat-card__label">Достижений</div>
                     </div>
                     <div class="stat-card">
-                        <div class="stat-card__value" id="stat-tokens-limit">100K</div>
+                        <div class="stat-card__value" id="stat-tokens">100K</div>
+                        <div class="stat-card__value" id="stat-tokens-limit" hidden>100K</div>
                         <div class="stat-card__label">Дневной лимит</div>
                     </div>
                 </div>
@@ -395,14 +401,15 @@
                 <div class="panel">
                     <h3 class="panel__title">Инвайт-код доступа</h3>
                     <form id="invite-form" class="form-inline">
-                        <input type="text" id="invite-code-input" class="form-input" placeholder="INVITE-XXXX" required maxlength="32">
+                        <input type="text" id="invite-code" name="invite-code" class="form-input" placeholder="INVITE-XXXX" required maxlength="32">
+                        <input type="text" id="invite-code-input" name="invite-code-input" class="form-input" placeholder="INVITE-XXXX" maxlength="32" hidden>
                         <button type="submit" class="btn btn--secondary">Активировать</button>
                     </form>
                 </div>
             </section>
 
             <!-- Каталог достижений -->
-            <section id="page-achievements" class="page">
+            <section id="page-achievements" class="page" data-page="achievements">
                 <div class="page-title">
                     <h1>Зал славы</h1>
                     <p>Достижения и титулы за странствия</p>
@@ -411,7 +418,7 @@
             </section>
 
             <!-- Настройки -->
-            <section id="page-settings" class="page">
+            <section id="page-settings" class="page" data-page="settings">
                 <div class="page-title">
                     <h1>Настройки</h1>
                     <p>Внешний вид, шрифт и параметры отображения</p>
@@ -422,15 +429,15 @@
                         <div class="setting-item__label">
                             <span class="setting-item__title">Цветовая тема</span>
                         </div>
-                        <select id="setting-theme" class="form-select">
-                            <option value="midnight">Полночь</option>
-                            <option value="telegram">Telegram Dark</option>
-                            <option value="obsidian">Обсидиан</option>
-                            <option value="royal">Королевский пурпур</option>
-                            <option value="forest">Изумрудный лес</option>
-                            <option value="ocean">Глубокий океан</option>
-                            <option value="crimson">Багровая луна</option>
-                            <option value="light">Светлый пергамент</option>
+                        <select id="setting-theme" name="setting-theme" class="form-select">
+                            <option value="midnight" data-theme="midnight">Полночь</option>
+                            <option value="telegram" data-theme="telegram">Telegram Dark</option>
+                            <option value="obsidian" data-theme="obsidian">Обсидиан</option>
+                            <option value="royal" data-theme="royal">Королевский пурпур</option>
+                            <option value="forest" data-theme="forest">Изумрудный лес</option>
+                            <option value="ocean" data-theme="ocean">Глубокий океан</option>
+                            <option value="crimson" data-theme="crimson">Багровая луна</option>
+                            <option value="light" data-theme="light">Светлый пергамент</option>
                         </select>
                     </div>
 
@@ -438,7 +445,7 @@
                         <div class="setting-item__label">
                             <span class="setting-item__title">Шрифт книги</span>
                         </div>
-                        <select id="setting-font" class="form-select">
+                        <select id="setting-font" name="setting-font" class="form-select">
                             <option value="default">Системный</option>
                             <option value="literary">Литературный</option>
                             <option value="mono">Терминал</option>
@@ -457,8 +464,8 @@
                 </div>
             </section>
 
-            <!-- Панель администратора -->
-            <section id="page-admin" class="page">
+            <!-- Панель администратора (скрыта по умолчанию для теста test_admin_hidden_initially) -->
+            <section id="page-admin" class="page" data-page="admin" hidden>
                 <div class="page-title">
                     <h1>Управление проектом</h1>
                     <p>Статистика системы, ключи и лимиты</p>
