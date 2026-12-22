@@ -1,245 +1,224 @@
-name: RPG 4.0 — Website and Browser Check
+/**
+ * Путь: Бесконечная RPG 4.0
+ * Адаптивные стили для мобильных и планшетных устройств.
+ */
 
-on:
-  push:
-    branches:
-      - rpg-v4
-    paths:
-      - "web/**"
-      - "web_structure_test.py"
-      - "web_browser_test.py"
-      - "web_api_test.py"
-      - ".github/workflows/web-check.yml"
+:root {
+    --safe-area-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
+    --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+    --safe-area-left: max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px));
+    --safe-area-right: max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px));
+    --content-safe-top: var(--tg-content-safe-area-inset-top, 0px);
+    --content-safe-bottom: var(--tg-content-safe-area-inset-bottom, 0px);
+    --tg-viewport-height: 100vh;
+    --tg-viewport-stable-height: 100vh;
+    --bottom-nav-height: 64px;
+}
 
-  workflow_dispatch:
+/* ПЛАНШЕТЫ И ТЕЛЕФОНЫ (860px) */
+@media (max-width: 860px) {
+    .sidebar {
+        display: none !important;
+    }
 
-permissions:
-  contents: read
+    .main-content {
+        margin-left: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+    }
 
-concurrency:
-  group: rpg-v4-website-${{ github.ref }}
-  cancel-in-progress: true
+    .mobile-brand {
+        display: inline-flex !important;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 1.15rem;
+        color: var(--text);
+        text-decoration: none;
+    }
 
-env:
-  PYTHONUNBUFFERED: "1"
-  PYTHONDONTWRITEBYTECODE: "1"
+    .topbar {
+        padding: 0 16px;
+        height: 64px;
+    }
 
-jobs:
-  structure:
-    name: Website Structure and JavaScript Syntax
+    .page-container {
+        padding: 16px 14px calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 20px);
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
 
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
+    .hero {
+        min-height: 260px;
+    }
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+    .hero-content {
+        padding: 24px 18px;
+    }
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
+    .hero-content h2 {
+        font-size: 1.6rem;
+    }
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24"
+    .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 
-      - name: Verify Website Files
-        run: |
-          set -e
+    .story-list {
+        grid-template-columns: 1fr;
+    }
 
-          test -f web/index.html
+    .bottom-nav {
+        display: grid !important;
+        grid-template-columns: repeat(5, 1fr);
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: calc(var(--bottom-nav-height) + var(--safe-area-bottom));
+        background-color: var(--sidebar);
+        border-top: 1px solid var(--border);
+        z-index: 50;
+        padding-bottom: var(--safe-area-bottom);
+    }
 
-          test -f web/css/style.css
-          test -f web/css/themes.css
-          test -f web/css/animations.css
-          test -f web/css/mobile.css
+    .bottom-nav-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 6px 0;
+        transition: color var(--transition);
+    }
 
-          test -f web/js/config.js
-          test -f web/js/telegram.js
-          test -f web/js/api.js
-          test -f web/js/auth.js
-          test -f web/js/app.js
+    .bottom-nav-item.active {
+        color: var(--accent-light);
+    }
 
-          echo "All required website files exist."
+    .bottom-nav-item .icon {
+        width: 22px;
+        height: 22px;
+    }
 
-      - name: Check Python Test Syntax
-        run: |
-          python -m py_compile \
-            web_structure_test.py \
-            web_browser_test.py \
-            web_api_test.py
+    .bottom-create .icon {
+        width: 26px;
+        height: 26px;
+        color: var(--accent-light);
+    }
 
-      - name: Check JavaScript Module Syntax
-        run: |
-          set -e
+    .toast-container {
+        bottom: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 12px);
+        right: 14px;
+        left: 14px;
+        max-width: 100%;
+    }
+}
 
-          while IFS= read -r -d '' file; do
-            echo "Checking $file"
-            node --input-type=module --check < "$file"
-          done < <(find web/js -type f -name "*.js" -print0)
+/* СМАРТФОНЫ (600px) */
+@media (max-width: 600px) {
+    .form-grid {
+        grid-template-columns: 1fr;
+    }
 
-          echo "JavaScript syntax verification completed."
+    .genre-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 
-      - name: Test HTML CSS and Website Structure
-        run: |
-          python web_structure_test.py
+    .hero-actions {
+        flex-direction: column;
+        width: 100%;
+    }
 
-      - name: Website Structure Summary
-        run: |
-          echo "## Website structure" >> "$GITHUB_STEP_SUMMARY"
-          echo "- HTML structure: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- CSS files: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- JavaScript syntax: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Theme definitions: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Client configuration: passed" >> "$GITHUB_STEP_SUMMARY"
+    .hero-actions .button {
+        width: 100%;
+    }
 
-  browser:
-    name: Chromium Desktop and Mobile Interface
+    .theme-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    .profile-card {
+        flex-direction: column;
+        text-align: center;
+    }
 
-    needs: structure
+    .profile-avatar {
+        margin: 0 auto;
+    }
+}
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+/* КОМПАКТНЫЕ СМАРТФОНЫ (380px) */
+@media (max-width: 380px) {
+    :root {
+        --game-font-size: 15px;
+    }
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
+    .page-container {
+        padding: 12px 10px calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 16px);
+    }
 
-      - name: Install Playwright
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install "playwright>=1.51,<2"
-          python -m pip check
+    .panel {
+        padding: 16px 12px;
+    }
 
-      - name: Install Chromium Browser
-        run: |
-          python -m playwright install --with-deps chromium
+    .stats-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
 
-      - name: Test Desktop Mobile Navigation and Themes
-        run: |
-          python web_browser_test.py
+    .stat-card {
+        padding: 12px 6px;
+    }
 
-      - name: Upload Website Screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: RPG-4.0-Website-Screenshots
-          path: web-artifacts/
-          if-no-files-found: warn
-          retention-days: 5
+    .stat-card strong {
+        font-size: 1.2rem;
+    }
 
-      - name: Browser Verification Summary
-        run: |
-          echo "## Browser verification" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Chromium: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Desktop navigation: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Mobile navigation: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Responsive layouts: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Eight themes: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Accessibility controls: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Screenshots generated" >> "$GITHUB_STEP_SUMMARY"
+    .genre-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
 
-  client-api:
-    name: Telegram Authorization and Client API
+    .genre-card {
+        padding: 12px 10px;
+    }
 
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    .hero-content {
+        padding: 18px 12px;
+    }
 
-    needs: structure
+    .hero-content h2 {
+        font-size: 1.35rem;
+    }
+}
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+/* МИНИМАЛЬНЫЙ РАЗМЕР (320px) */
+@media (max-width: 320px) {
+    .genre-grid {
+        grid-template-columns: 1fr;
+    }
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
+    .topbar {
+        padding: 0 10px;
+    }
 
-      - name: Install Playwright
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install "playwright>=1.51,<2"
-          python -m pip check
+    .topbar h1 {
+        font-size: 1.1rem;
+    }
+}
 
-      - name: Install Chromium Browser
-        run: |
-          python -m playwright install --with-deps chromium
-
-      - name: Test Telegram Authorization and API Client
-        run: |
-          python web_api_test.py
-
-      - name: Upload Authorization Screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: RPG-4.0-Authorization-Screenshots
-          path: web-artifacts/
-          if-no-files-found: warn
-          retention-days: 5
-
-      - name: Client API Verification Summary
-        run: |
-          echo "## Client API verification" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Mock Telegram authorization: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Invite activation: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Administrator visibility: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Access restrictions: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Request protection: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Error handling: passed" >> "$GITHUB_STEP_SUMMARY"
-          echo "- No production credentials used" >> "$GITHUB_STEP_SUMMARY"
-
-  result:
-    name: Complete Website Verification
-
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-
-    needs:
-      - structure
-      - browser
-      - client-api
-
-    if: always()
-
-    steps:
-      - name: Verify All Website Jobs
-        env:
-          STRUCTURE_RESULT: ${{ needs.structure.result }}
-          BROWSER_RESULT: ${{ needs.browser.result }}
-          API_RESULT: ${{ needs.client-api.result }}
-
-        run: |
-          echo "Structure: $STRUCTURE_RESULT"
-          echo "Browser: $BROWSER_RESULT"
-          echo "Client API: $API_RESULT"
-
-          if [ "$STRUCTURE_RESULT" != "success" ]; then
-            echo "Website structure verification failed."
-            exit 1
-          fi
-
-          if [ "$BROWSER_RESULT" != "success" ]; then
-            echo "Browser verification failed."
-            exit 1
-          fi
-
-          if [ "$API_RESULT" != "success" ]; then
-            echo "Client API verification failed."
-            exit 1
-          fi
-
-          echo "All website checks passed."
-
-          echo "# RPG 4.0 Website" >> "$GITHUB_STEP_SUMMARY"
-          echo "All automated website checks passed." >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Production deployment was not performed." >> "$GITHUB_STEP_SUMMARY"
+/* ПОДДЕРЖКА УМЕНЬШЕНИЯ АНИМАЦИЙ */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
