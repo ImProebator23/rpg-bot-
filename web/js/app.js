@@ -23,45 +23,35 @@ export class AppController {
         if (this.initialized) return;
         this.initialized = true;
 
-        // Немедленно открываем DOM интерфейс, снимая hidden
         const appElement = document.getElementById('app');
         if (appElement) {
             appElement.removeAttribute('hidden');
         }
 
-        // Инициализация Telegram SDK
         tg.init();
 
-        // Восстановление настроек оформления
         this.applySavedTheme();
         this.applySavedFont();
 
-        // Привязка глобальных слушателей
         this.bindEvents();
 
-        // Запуск авторизации асинхронно
         try {
             await auth.init();
         } catch (err) {
             console.warn('[App] Auth init warning:', err);
         }
 
-        // Настройка бейджа превью
         this.updatePreviewBadge();
 
-        // Инициализация подсистем
         storiesController.init();
         storyCreationController.init();
 
-        // Обработка начального роута
         this.handleRoute();
     }
 
     bindEvents() {
-        // Хеш-роутинг
         window.addEventListener('hashchange', () => this.handleRoute());
 
-        // Глобальный перехват ссылок навигации
         document.addEventListener('click', (event) => {
             const target = event.target.closest('[data-nav]');
             if (!target) return;
@@ -73,7 +63,6 @@ export class AppController {
             }
         });
 
-        // Слушатель изменения состояния авторизации
         auth.subscribe(() => {
             this.updatePreviewBadge();
         });
@@ -124,7 +113,6 @@ export class AppController {
             }
         }
 
-        // Обновление состояния нижней навигации
         const navItems = document.querySelectorAll('.bottom-nav__item');
         navItems.forEach((item) => {
             if (item.getAttribute('data-nav') === this.currentPage) {
@@ -134,7 +122,6 @@ export class AppController {
             }
         });
 
-        // Триггеры для страниц
         if (this.currentPage === 'home') {
             storiesController.loadRecentStories();
         } else if (this.currentPage === 'stories') {
@@ -143,7 +130,6 @@ export class AppController {
             storyCreationController.resetForm();
         }
 
-        // Кнопка назад в Telegram WebApp
         if (this.currentPage !== 'home') {
             tg.showBackButton(() => this.navigateTo('home'));
         } else {
@@ -183,11 +169,19 @@ export class AppController {
         const toast = document.createElement('div');
         toast.className = `toast toast--${type}`;
 
+        const iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        iconSvg.setAttribute('class', 'icon toast__icon');
+        const iconUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
         const iconName = type === 'success' ? 'check' : type === 'error' ? 'alert-circle' : 'info';
-        toast.innerHTML = `
-            <svg class="icon toast__icon"><use href="#icon-${iconName}"></use></svg>
-            <span class="toast__message">${this.escapeHtml(message)}</span>
-        `;
+        iconUse.setAttribute('href', `#icon-${iconName}`);
+        iconSvg.appendChild(iconUse);
+
+        const msgSpan = document.createElement('span');
+        msgSpan.className = 'toast__message';
+        msgSpan.textContent = message || '';
+
+        toast.appendChild(iconSvg);
+        toast.appendChild(msgSpan);
 
         container.appendChild(toast);
         requestAnimationFrame(() => toast.classList.add('toast--visible'));
@@ -197,13 +191,6 @@ export class AppController {
             setTimeout(() => toast.remove(), 300);
         }, duration);
     }
-
-    escapeHtml(str) {
-        if (!str) return '';
-        const div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
-    }
 }
 
 export const app = new AppController();
@@ -212,7 +199,6 @@ if (typeof window !== 'undefined') {
     window.app = app;
 }
 
-// Автоматический старт при готовности DOM
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => app.init());
 } else {
