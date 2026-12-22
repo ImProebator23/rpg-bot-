@@ -1,533 +1,145 @@
-"use strict";
+/**
+ * Путь: Бесконечная RPG 4.0
+ * Клиентский HTTP API транспорт с поддержкой подписи Telegram, повторов и блокировок
+ */
 
-import {
-    CONFIG,
-    createRequestId,
-    getApiOrigin,
-    isPreviewMode
-} from "./config.js";
+import { CONFIG, getApiUrl } from './config.js';
+import { tg } from './telegram.js';
 
-import {
-    getInitData
-} from "./telegram.js";
-
-const activeOperations = new Map();
-
-const RETRYABLE_STATUSES = new Set([
-    408,
-    502,
-    503,
-    504
-]);
-
-const ERROR_MESSAGES = Object.freeze({
-    PREVIEW_MODE:
-        "Сейчас используется режим предпросмотра.",
-
-    TELEGRAM_REQUIRED:
-        "Открой игру через Telegram.",
-
-    NETWORK_ERROR:
-        "Не удалось подключиться к игровому серверу.",
-
-    OFFLINE:
-        "Нет подключения к интернету.",
-
-    TIMEOUT:
-        "Сервер не успел ответить. Проверь состояние операции.",
-
-    ABORTED:
-        "Запрос отменён.",
-
-    INVALID_RESPONSE:
-        "Сервер вернул некорректный ответ.",
-
-    INVALID_ENDPOINT:
-        "Некорректный адрес запроса.",
-
-    REQUEST_IN_PROGRESS:
-        "Эта операция уже выполняется.",
-
-    RATE_LIMITED:
-        "Слишком много запросов. Подожди немного.",
-
-    ACCESS_DENIED:
-        "Недостаточно прав доступа.",
-
-    ACCESS_REQUIRED:
-        "Необходимо активировать приглашение.",
-
-    USER_BLOCKED:
-        "Доступ к игре ограничен.",
-
-    MAINTENANCE:
-        "Сейчас проводятся технические работы.",
-
-    MAINTENANCE_MODE:
-        "Сейчас проводятся технические работы.",
-
-    STATE_CONFLICT:
-        "История уже изменилась. Необходимо обновить данные.",
-
-    STORY_NOT_FOUND:
-        "История не найдена.",
-
-    STORY_LIMIT:
-        "Достигнут лимит историй.",
-
-    TURN_IN_PROGRESS:
-        "Предыдущий ход ещё обрабатывается.",
-
-    TURN_EXPIRED:
-        "Время обработки хода истекло.",
-
-    AI_DISABLED:
-        "Генерация ответов временно отключена.",
-
-    AI_MODEL_NOT_CONFIGURED:
-        "Игровая модель пока не настроена.",
-
-    INTERNAL_ERROR:
-        "Внутренняя ошибка сервера. Попробуй позже."
-});
-
-export class APIError extends Error {
-    constructor(
-        code,
-        message,
-        status = 0,
-        requestId = null,
-        retryable = false
-    ) {
+export class ApiError extends Error {
+    constructor(message, status = 0, code = 'API_ERROR', details = null) {
         super(message);
-
-        this.name = "APIError";
-        this.code = code;
+        this.name = 'ApiError';
         this.status = status;
-        this.requestId = requestId;
-        this.retryable = retryable;
+        this.code = code;
+        this.details = details;
     }
 }
 
-export function getErrorMessage(error) {
-    if (error instanceof APIError) {
-        return error.message;
+export class ApiClient {
+    constructor() {
+        this.exclusiveLocks = new Set();
     }
 
-    return "Не удалось выполнить операцию. Попробуй ещё раз.";
-}
+    /**
+     * Основной метод выполнения HTTP-запроса
+     */
+    async request(endpoint, options = {}) {
+        const url = getApiUrl(endpoint);
+        const method = (options.method || 'GET').toUpperCase();
+        const timeoutMs = options.timeout || CONFIG.requestTimeoutMs;
+        const maxRetries = method === 'GET' ? (options.retries ?? CONFIG.maxRetries) : 0;
 
-function localError(code, retryable = false) {
-    return new APIError(
-        code,
-        ERROR_MESSAGES[code] ?? "Ошибка запроса.",
-        0,
-        null,
-        retryable
-    );
-}
+        const headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Request-ID': this.generateRequestId(),
+            ...(options.headers || {})
+        };
 
-function buildUrl(path, query = null) {
-    if (
-        typeof path !== "string" ||
-        !path.startsWith("/api/") ||
-        path.includes("\\") ||
-        path.includes("?") ||
-        path.includes("#") ||
-        path.includes("..") ||
-        /[\u0000-\u0020]/.test(path)
-    ) {
-        throw localError("INVALID_ENDPOINT");
-    }
-
-    const origin = getApiOrigin();
-    const url = new URL(path, origin);
-
-    if (
-        url.origin !== origin ||
-        !url.pathname.startsWith("/api/")
-    ) {
-        throw localError("INVALID_ENDPOINT");
-    }
-
-    if (query) {
-        for (const [key, value] of Object.entries(query)) {
-            if (value === undefined || value === null) {
-                continue;
-            }
-
-            if (!["string", "number", "boolean"].includes(typeof value)) {
-                throw localError("INVALID_ENDPOINT");
-            }
-
-            url.searchParams.set(key, String(value));
-        }
-    }
-
-    return url;
-}
-
-function serverError(response, payload) {
-    const status = response.status;
-
-    const serverCode = payload?.error?.code;
-
-    const code = (
-        typeof serverCode === "string" &&
-        /^[A-Z0-9_]{1,80}$/.test(serverCode)
-    )
-        ? serverCode
-        : `HTTP_${status}`;
-
-    const requestId = typeof payload?.request_id === "string"
-        ? payload.request_id
-        : null;
-
-    let message = ERROR_MESSAGES[code];
-
-    if (!message && status === 401) {
-        message = "Сессия истекла. Открой игру заново через Telegram.";
-    }
-
-    if (!message && status === 429) {
-        message = "Достигнут лимит запросов. Подожди немного.";
-    }
-
-    if (!message && status >= 500) {
-        message = "Игровой сервер временно недоступен.";
-    }
-
-    const serverMessage = payload?.error?.message;
-
-    if (
-        !message &&
-        status >= 400 &&
-        status < 500 &&
-        typeof serverMessage === "string" &&
-        serverMessage.length > 0 &&
-        serverMessage.length <= 400 &&
-        !/[<>{}]/.test(serverMessage)
-    ) {
-        message = serverMessage;
-    }
-
-    if (!message) {
-        message = "Не удалось выполнить запрос.";
-    }
-
-    return new APIError(
-        code,
-        message,
-        status,
-        requestId,
-        RETRYABLE_STATUSES.has(status)
-    );
-}
-
-function wait(milliseconds, signal) {
-    return new Promise((resolve, reject) => {
-        if (signal?.aborted) {
-            reject(localError("ABORTED"));
-            return;
+        const initData = tg.getInitData();
+        if (initData) {
+            headers['X-Telegram-Init-Data'] = initData;
         }
 
-        const timer = setTimeout(() => {
-            signal?.removeEventListener("abort", cancel);
-            resolve();
-        }, milliseconds);
+        let attempt = 0;
+        let lastError = null;
 
-        function cancel() {
-            clearTimeout(timer);
-            reject(localError("ABORTED"));
-        }
+        while (attempt <= maxRetries) {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-        signal?.addEventListener("abort", cancel, {
-            once: true
-        });
-    });
-}
-
-async function performRequest(path, options) {
-    if (isPreviewMode()) {
-        throw localError("PREVIEW_MODE");
-    }
-
-    if (navigator.onLine === false) {
-        throw localError("OFFLINE");
-    }
-
-    const {
-        method,
-        query,
-        body,
-        timeout,
-        signal,
-        requestId,
-        download
-    } = options;
-
-    const initData = getInitData();
-
-    if (!initData) {
-        throw localError("TELEGRAM_REQUIRED");
-    }
-
-    if (signal?.aborted) {
-        throw localError("ABORTED");
-    }
-
-    const url = buildUrl(path, query);
-    const controller = new AbortController();
-
-    let timedOut = false;
-
-    const headers = new Headers({
-        "Accept": download
-            ? "application/json, text/plain"
-            : "application/json",
-
-        "X-Telegram-Init-Data": initData,
-        "X-Request-ID": requestId
-    });
-
-    const requestOptions = {
-        method,
-        headers,
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        referrerPolicy: "no-referrer",
-        signal: controller.signal
-    };
-
-    if (body !== undefined) {
-        headers.set("Content-Type", "application/json");
-        requestOptions.body = JSON.stringify(body);
-    }
-
-    const cancel = () => controller.abort();
-
-    signal?.addEventListener("abort", cancel, {
-        once: true
-    });
-
-    const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-    }, timeout);
-
-    try {
-        const response = await fetch(url, requestOptions);
-
-        if (download && response.ok) {
-            const type = response.headers.get("content-type") ?? "";
-
-            if (
-                !type.includes("application/json") &&
-                !type.includes("text/plain")
-            ) {
-                throw localError("INVALID_RESPONSE");
-            }
-
-            return await response.blob();
-        }
-
-        let payload = null;
-
-        const contentType = response.headers.get("content-type") ?? "";
-
-        if (contentType.includes("application/json")) {
             try {
-                payload = await response.json();
-            } catch (error) {
-                if (controller.signal.aborted) {
-                    throw error;
-                }
-
-                if (response.ok) {
-                    throw localError("INVALID_RESPONSE");
-                }
-            }
-        }
-
-        if (!response.ok) {
-            throw serverError(response, payload);
-        }
-
-        if (
-            !payload ||
-            payload.success !== true ||
-            !Object.prototype.hasOwnProperty.call(payload, "data")
-        ) {
-            throw localError("INVALID_RESPONSE");
-        }
-
-        return payload.data;
-
-    } catch (error) {
-        if (error instanceof APIError) {
-            throw error;
-        }
-
-        if (timedOut) {
-            throw localError("TIMEOUT", true);
-        }
-
-        if (signal?.aborted || controller.signal.aborted) {
-            throw localError("ABORTED");
-        }
-
-        if (navigator.onLine === false) {
-            throw localError("OFFLINE");
-        }
-
-        throw localError("NETWORK_ERROR", true);
-
-    } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", cancel);
-    }
-}
-
-export async function request(path, options = {}) {
-    const method = String(options.method ?? "GET").toUpperCase();
-
-    if (!["GET", "POST", "PATCH", "DELETE"].includes(method)) {
-        throw localError("INVALID_ENDPOINT");
-    }
-
-    if (method === "GET" && options.body !== undefined) {
-        throw localError("INVALID_ENDPOINT");
-    }
-
-    const requestId = createRequestId();
-
-    const timeout = Number.isFinite(options.timeout)
-        ? Math.max(1000, options.timeout)
-        : CONFIG.network.requestTimeout;
-
-    const desiredAttempts = Number.isInteger(options.attempts)
-        ? options.attempts
-        : CONFIG.network.readAttempts;
-
-    const attempts = method === "GET"
-        ? Math.min(3, Math.max(1, desiredAttempts))
-        : 1;
-
-    let lastError = null;
-
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-        try {
-            return await performRequest(path, {
-                method,
-                query: options.query,
-                body: options.body,
-                signal: options.signal,
-                timeout,
-                requestId,
-                download: options.download === true
-            });
-
-        } catch (error) {
-            lastError = error;
-
-            const canRetry = (
-                error instanceof APIError &&
-                error.retryable &&
-                attempt < attempts &&
-                !options.signal?.aborted
-            );
-
-            if (!canRetry) {
-                throw error;
-            }
-
-            const delay = Math.min(
-                CONFIG.network.maximumRetryDelay,
-                CONFIG.network.retryDelay * (2 ** (attempt - 1))
-            );
-
-            if (typeof options.onRetry === "function") {
-                options.onRetry({
-                    attempt,
-                    nextAttempt: attempt + 1,
-                    maximumAttempts: attempts,
-                    delay
+                const response = await fetch(url, {
+                    method,
+                    headers,
+                    body: options.body ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
+                    signal: controller.signal,
+                    cache: "no-store"
                 });
-            }
 
-            await wait(delay, options.signal);
+                clearTimeout(timeoutId);
+
+                let data = null;
+                const contentType = response.headers.get('content-type') || '';
+                if (contentType.includes('application/json')) {
+                    data = await response.json();
+                } else {
+                    const text = await response.text();
+                    data = text ? { raw: text } : {};
+                }
+
+                if (!response.ok) {
+                    const errorMsg = data?.error?.message || data?.message || `Ошибка сервера (${response.status})`;
+                    const errorCode = data?.error?.code || `HTTP_${response.status}`;
+                    throw new ApiError(errorMsg, response.status, errorCode, data?.error?.details || null);
+                }
+
+                return data;
+            } catch (err) {
+                clearTimeout(timeoutId);
+
+                if (err.name === 'AbortError') {
+                    lastError = new ApiError('Превышено время ожидания ответа сервера', 408, 'TIMEOUT');
+                } else if (err instanceof ApiError) {
+                    lastError = err;
+                    if (err.status >= 400 && err.status < 500) {
+                        break;
+                    }
+                } else {
+                    lastError = new ApiError(err.message || 'Ошибка сети', 0, 'NETWORK_ERROR');
+                }
+
+                attempt += 1;
+                if (attempt <= maxRetries) {
+                    await new Promise((resolve) => setTimeout(resolve, attempt * 600));
+                }
+            }
+        }
+
+        throw lastError;
+    }
+
+    async get(endpoint, options = {}) {
+        return this.request(endpoint, { ...options, method: 'GET' });
+    }
+
+    async post(endpoint, body, options = {}) {
+        return this.request(endpoint, { ...options, method: 'POST', body });
+    }
+
+    async put(endpoint, body, options = {}) {
+        return this.request(endpoint, { ...options, method: 'PUT', body });
+    }
+
+    async patch(endpoint, body, options = {}) {
+        return this.request(endpoint, { ...options, method: 'PATCH', body });
+    }
+
+    async delete(endpoint, options = {}) {
+        return this.request(endpoint, { ...options, method: 'DELETE' });
+    }
+
+    /**
+     * Предотвращает дублирование параллельных одинаковых действий
+     */
+    async runExclusive(lockKey, action) {
+        if (this.exclusiveLocks.has(lockKey)) {
+            console.warn(`[Api] Action locked: ${lockKey}`);
+            return null;
+        }
+
+        this.exclusiveLocks.add(lockKey);
+        try {
+            return await action();
+        } finally {
+            this.exclusiveLocks.delete(lockKey);
         }
     }
 
-    throw lastError ?? localError("NETWORK_ERROR");
-}
-
-export function isOperationActive(key) {
-    return activeOperations.has(key);
-}
-
-export function runExclusive(key, operation) {
-    if (activeOperations.has(key)) {
-        return Promise.reject(
-            localError("REQUEST_IN_PROGRESS")
-        );
+    generateRequestId() {
+        return `req_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
     }
-
-    const task = Promise.resolve()
-        .then(operation)
-        .finally(() => {
-            if (activeOperations.get(key) === task) {
-                activeOperations.delete(key);
-            }
-        });
-
-    activeOperations.set(key, task);
-
-    return task;
 }
 
-export const api = Object.freeze({
-    get(path, query = null, options = {}) {
-        return request(path, {
-            ...options,
-            method: "GET",
-            query
-        });
-    },
-
-    post(path, body = {}, options = {}) {
-        return request(path, {
-            ...options,
-            method: "POST",
-            body
-        });
-    },
-
-    patch(path, body, options = {}) {
-        return request(path, {
-            ...options,
-            method: "PATCH",
-            body
-        });
-    },
-
-    delete(path, body = undefined, options = {}) {
-        return request(path, {
-            ...options,
-            method: "DELETE",
-            body
-        });
-    },
-
-    download(path, query = null, options = {}) {
-        return request(path, {
-            ...options,
-            method: "GET",
-            query,
-            download: true,
-            attempts: 1,
-            timeout: CONFIG.network.downloadTimeout
-        });
-    }
-});
+export const api = new ApiClient();
