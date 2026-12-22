@@ -15,7 +15,7 @@ export const CONFIG = Object.freeze({
         titleMinLength: 3,
         titleMaxLength: 100,
         customPromptMaxLength: 800,
-        actionMaxLength: 500,
+        actionMaxLength: 2000,
         pageSize: 15,
         maxMessageHistory: 50
     }),
@@ -26,9 +26,7 @@ export const CONFIG = Object.freeze({
         postapoc: { id: 'postapoc', title: 'Постапокалипсис', icon: 'flame', desc: 'Пустоши, радиация, выживание любой ценой' },
         cyberpunk: { id: 'cyberpunk', title: 'Киберпанк', icon: 'cpu', desc: 'Неон, корпорации, хакеры и трущобы' },
         horror: { id: 'horror', title: 'Мистический хоррор', icon: 'skull', desc: 'Лавкрафтовский ужас, тени и безумие' },
-        detective: { id: 'detective', title: 'Нуар-детектив', icon: 'search', desc: 'Дождь, сигаретный дым, тайны и предательства' },
-        historical: { id: 'historical', title: 'Историческая драма', icon: 'landmark', desc: 'Эпоха открытий, дуэлей и дворцовых интриг' },
-        custom: { id: 'custom', title: 'Свой сеттинг', icon: 'pen-tool', desc: 'Собственный мир по вашему описанию' }
+        detective: { id: 'detective', title: 'Нуар-детектив', icon: 'search', desc: 'Дождь, сигаретный дым, тайны и предательства' }
     }),
 
     difficulties: Object.freeze({
