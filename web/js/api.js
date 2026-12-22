@@ -1,145 +1,117 @@
-/**
- * Путь: Бесконечная RPG 4.0
- * Клиентский HTTP API транспорт с поддержкой подписи Telegram, повторов и блокировок
- */
+import { config } from "./config.js";
+import { auth, isPreviewMode } from "./auth.js";
 
-import { CONFIG, getApiUrl } from './config.js';
-import { tg } from './telegram.js';
+class ApiClient {
+  constructor() {
+    this.baseUrl = config.apiUrl || "";
+    this.activeRequests = new Set();
+  }
 
-export class ApiError extends Error {
-    constructor(message, status = 0, code = 'API_ERROR', details = null) {
-        super(message);
-        this.name = 'ApiError';
-        this.status = status;
-        this.code = code;
-        this.details = details;
-    }
-}
+  async request(endpoint, options = {}) {
+    const url = `${this.baseUrl}${endpoint}`;
+    const method = options.method || "GET";
+    const lockKey = `${method}:${endpoint}`;
 
-export class ApiClient {
-    constructor() {
-        this.exclusiveLocks = new Set();
+    if (this.activeRequests.has(lockKey) && !options.allowConcurrent) {
+      throw new Error(`Запрос ${lockKey} уже выполняется`);
     }
 
-    /**
-     * Основной метод выполнения HTTP-запроса
-     */
-    async request(endpoint, options = {}) {
-        const url = getApiUrl(endpoint);
-        const method = (options.method || 'GET').toUpperCase();
-        const timeoutMs = options.timeout || CONFIG.requestTimeoutMs;
-        const maxRetries = method === 'GET' ? (options.retries ?? CONFIG.maxRetries) : 0;
+    this.activeRequests.add(lockKey);
 
-        const headers = {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'X-Request-ID': this.generateRequestId(),
-            ...(options.headers || {})
-        };
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      };
 
-        const initData = tg.getInitData();
-        if (initData) {
-            headers['X-Telegram-Init-Data'] = initData;
-        }
+      const initData = auth.getInitData();
+      if (initData) {
+        headers["X-Telegram-Init-Data"] = initData;
+      }
 
-        let attempt = 0;
-        let lastError = null;
+      const fetchConfig = {
+        method,
+        headers,
+        cache: "no-store",
+        ...(options.body ? { body: JSON.stringify(options.body) } : {})
+      };
 
-        while (attempt <= maxRetries) {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+      const response = await fetch(url, fetchConfig);
 
-            try {
-                const response = await fetch(url, {
-                    method,
-                    headers,
-                    body: options.body ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
-                    signal: controller.signal,
-                    cache: "no-store"
-                });
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        const message = errData.error || errData.message || `Ошибка сервера (${response.status})`;
+        throw new Error(message);
+      }
 
-                clearTimeout(timeoutId);
-
-                let data = null;
-                const contentType = response.headers.get('content-type') || '';
-                if (contentType.includes('application/json')) {
-                    data = await response.json();
-                } else {
-                    const text = await response.text();
-                    data = text ? { raw: text } : {};
-                }
-
-                if (!response.ok) {
-                    const errorMsg = data?.error?.message || data?.message || `Ошибка сервера (${response.status})`;
-                    const errorCode = data?.error?.code || `HTTP_${response.status}`;
-                    throw new ApiError(errorMsg, response.status, errorCode, data?.error?.details || null);
-                }
-
-                return data;
-            } catch (err) {
-                clearTimeout(timeoutId);
-
-                if (err.name === 'AbortError') {
-                    lastError = new ApiError('Превышено время ожидания ответа сервера', 408, 'TIMEOUT');
-                } else if (err instanceof ApiError) {
-                    lastError = err;
-                    if (err.status >= 400 && err.status < 500) {
-                        break;
-                    }
-                } else {
-                    lastError = new ApiError(err.message || 'Ошибка сети', 0, 'NETWORK_ERROR');
-                }
-
-                attempt += 1;
-                if (attempt <= maxRetries) {
-                    await new Promise((resolve) => setTimeout(resolve, attempt * 600));
-                }
-            }
-        }
-
-        throw lastError;
+      return await response.json();
+    } finally {
+      this.activeRequests.delete(lockKey);
     }
+  }
 
-    async get(endpoint, options = {}) {
-        return this.request(endpoint, { ...options, method: 'GET' });
+  async getHealth() {
+    return this.request("/health");
+  }
+
+  async getMe() {
+    if (isPreviewMode()) {
+      return {
+        user_id: 99999999,
+        username: "PreviewUser",
+        role: "admin",
+        stories_count: 3,
+        messages_count: 24,
+        tokens_balance: 1000
+      };
     }
+    return this.request("/api/me");
+  }
 
-    async post(endpoint, body, options = {}) {
-        return this.request(endpoint, { ...options, method: 'POST', body });
+  async sendStoryAction(storyId, actionText, params = {}) {
+    if (isPreviewMode()) {
+      return {
+        text: `[Демо ответ] Мастер принял действие: "${actionText}". Ветер усилился, и вы заметили фигуру вдалеке.`,
+        story_id: storyId || "demo-story-1",
+        turn: 1
+      };
     }
+    return this.request("/api/chat", {
+      method: "POST",
+      body: {
+        story_id: storyId,
+        action: actionText,
+        ...params
+      }
+    });
+  }
 
-    async put(endpoint, body, options = {}) {
-        return this.request(endpoint, { ...options, method: 'PUT', body });
+  async getStoryBranches(storyId) {
+    if (isPreviewMode()) {
+      return {
+        story_id: storyId,
+        branches: [
+          { id: "main", name: "Основная ветвь", active: true },
+          { id: "alt-1", name: "Развилка: Путь через катакомбы", active: false }
+        ]
+      };
     }
+    return this.request(`/api/story/${encodeURIComponent(storyId)}/branches`);
+  }
 
-    async patch(endpoint, body, options = {}) {
-        return this.request(endpoint, { ...options, method: 'PATCH', body });
+  async getAchievements() {
+    if (isPreviewMode()) {
+      return {
+        achievements: [
+          { id: "first_step", title: "Первый шаг", desc: "Сделать первое действие", unlocked: true },
+          { id: "d20_crit", title: "Критический успех", desc: "Выбросить 20 на кубике", unlocked: false }
+        ]
+      };
     }
-
-    async delete(endpoint, options = {}) {
-        return this.request(endpoint, { ...options, method: 'DELETE' });
-    }
-
-    /**
-     * Предотвращает дублирование параллельных одинаковых действий
-     */
-    async runExclusive(lockKey, action) {
-        if (this.exclusiveLocks.has(lockKey)) {
-            console.warn(`[Api] Action locked: ${lockKey}`);
-            return null;
-        }
-
-        this.exclusiveLocks.add(lockKey);
-        try {
-            return await action();
-        } finally {
-            this.exclusiveLocks.delete(lockKey);
-        }
-    }
-
-    generateRequestId() {
-        return `req_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
-    }
+    return this.request("/api/achievements");
+  }
 }
 
 export const api = new ApiClient();
+export const apiRequest = (endpoint, options) => api.request(endpoint, options);
+export const requestLock = api.activeRequests;
