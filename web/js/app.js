@@ -9,7 +9,7 @@ import { auth, isPreviewMode } from './auth.js';
 import { storiesController } from './stories.js';
 import { storyCreationController } from './story-creation.js';
 
-class AppController {
+export class AppController {
     constructor() {
         this.currentPage = null;
         this.toastTimeout = null;
@@ -23,7 +23,7 @@ class AppController {
         if (this.initialized) return;
         this.initialized = true;
 
-        // Немедленно открываем DOM интерфейс, чтобы убрать экран ожидания
+        // Немедленно открываем DOM интерфейс, снимая hidden
         const appElement = document.getElementById('app');
         if (appElement) {
             appElement.removeAttribute('hidden');
@@ -207,6 +207,10 @@ class AppController {
 }
 
 export const app = new AppController();
+
+if (typeof window !== 'undefined') {
+    window.app = app;
+}
 
 // Автоматический старт при готовности DOM
 if (document.readyState === 'loading') {
