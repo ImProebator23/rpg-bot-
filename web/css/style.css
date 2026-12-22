@@ -26,10 +26,15 @@ html {
     font-size: 16px;
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
 }
 
 body {
     min-height: 100vh;
+    width: 100%;
+    max-width: 100%;
     font-family: var(--font);
     font-size: var(--game-font-size);
     background-color: var(--bg);
@@ -148,6 +153,7 @@ body {
     background-color: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
+    flex-shrink: 0;
 }
 
 .icon-button:hover:not(:disabled) {
@@ -187,6 +193,9 @@ body {
     z-index: 1;
     display: flex;
     min-height: 100vh;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
 }
 
 /* САЙДБАР */
@@ -305,6 +314,8 @@ body {
     margin-left: var(--sidebar-width);
     flex: 1;
     min-width: 0;
+    width: calc(100% - var(--sidebar-width));
+    max-width: 100%;
     display: flex;
     flex-direction: column;
 }
@@ -320,6 +331,7 @@ body {
     position: sticky;
     top: 0;
     z-index: 30;
+    width: 100%;
 }
 
 .mobile-brand {
@@ -369,12 +381,16 @@ body {
     margin: 0 auto;
     padding: 28px 32px 60px;
     flex: 1;
+    min-width: 0;
 }
 
 .page {
     display: flex;
     flex-direction: column;
     gap: 28px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
 }
 
 /* ПАНЕЛИ И КАРТОЧКИ */
@@ -384,6 +400,9 @@ body {
     border-radius: var(--radius-lg);
     padding: 24px;
     box-shadow: var(--panel-shadow);
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
 }
 
 .empty-state {
@@ -415,6 +434,8 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .section-heading h2 {
@@ -431,6 +452,8 @@ body {
     display: flex;
     align-items: center;
     border: 1px solid var(--border);
+    width: 100%;
+    max-width: 100%;
 }
 
 .hero-art {
@@ -455,6 +478,7 @@ body {
     display: flex;
     flex-direction: column;
     gap: 14px;
+    width: 100%;
 }
 
 .eyebrow {
@@ -468,6 +492,7 @@ body {
     font-size: 2.1rem;
     line-height: 1.2;
     font-family: var(--font-display);
+    word-break: break-word;
 }
 
 .hero-content h2 span {
@@ -483,13 +508,15 @@ body {
     display: flex;
     gap: 12px;
     margin-top: 8px;
+    flex-wrap: wrap;
 }
 
 /* СЕТКА ЖАНРОВ */
 .genre-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
     gap: 14px;
+    width: 100%;
 }
 
 .genre-card {
@@ -506,6 +533,7 @@ body {
     color: var(--text);
     font-family: inherit;
     transition: transform var(--transition), border-color var(--transition), background-color var(--transition);
+    min-width: 0;
 }
 
 .genre-card:hover {
@@ -521,6 +549,7 @@ body {
 
 .genre-card strong {
     font-size: 1rem;
+    word-break: break-word;
 }
 
 .genre-card small {
@@ -540,6 +569,7 @@ body {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    width: 100%;
 }
 
 .field label {
@@ -554,10 +584,13 @@ body {
     justify-content: space-between;
     font-size: 0.8rem;
     color: var(--muted);
+    gap: 8px;
+    flex-wrap: wrap;
 }
 
-input[type="text"], input[type="search"], textarea, select {
+input[type="text"], input[type="search"], input[type="range"], textarea, select {
     width: 100%;
+    max-width: 100%;
     background-color: var(--input);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
@@ -581,8 +614,9 @@ textarea {
 
 .form-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
+    width: 100%;
 }
 
 .advanced-settings {
@@ -590,6 +624,7 @@ textarea {
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     padding: 14px 18px;
+    width: 100%;
 }
 
 .advanced-settings summary {
@@ -617,6 +652,7 @@ textarea {
     position: relative;
     display: flex;
     align-items: center;
+    width: 100%;
 }
 
 .search-box .icon {
@@ -635,6 +671,13 @@ textarea {
     gap: 8px;
     overflow-x: auto;
     padding-bottom: 4px;
+    width: 100%;
+    max-width: 100%;
+    scrollbar-width: none;
+}
+
+.folder-tabs::-webkit-scrollbar {
+    display: none;
 }
 
 .folder-tab {
@@ -649,6 +692,7 @@ textarea {
     font-size: 0.88rem;
     white-space: nowrap;
     transition: all var(--transition);
+    flex-shrink: 0;
 }
 
 .folder-tab:hover {
@@ -665,8 +709,9 @@ textarea {
 /* КАРТОЧКИ ИСТОРИЙ */
 .story-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
     gap: 16px;
+    width: 100%;
 }
 
 .story-card {
@@ -679,6 +724,8 @@ textarea {
     gap: 14px;
     position: relative;
     transition: border-color var(--transition), transform var(--transition), box-shadow var(--transition);
+    width: 100%;
+    min-width: 0;
 }
 
 .story-card:hover {
@@ -767,6 +814,7 @@ textarea {
     -webkit-box-orient: vertical;
     overflow: hidden;
     line-height: 1.4;
+    word-break: break-word;
 }
 
 .story-card-actions {
@@ -897,8 +945,9 @@ textarea {
 
 .theme-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr));
     gap: 12px;
+    width: 100%;
 }
 
 .theme-option {
@@ -942,12 +991,14 @@ textarea {
     border: 1px solid var(--border);
     font-size: var(--game-font-size);
     line-height: 1.6;
+    word-break: break-word;
 }
 
 .setting-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
 }
 
 .toggle {
@@ -960,6 +1011,7 @@ textarea {
     position: relative;
     cursor: pointer;
     transition: background-color var(--transition);
+    flex-shrink: 0;
 }
 
 .toggle:checked {
@@ -993,12 +1045,14 @@ textarea {
     width: 64px;
     height: 64px;
     font-size: 1.6rem;
+    flex-shrink: 0;
 }
 
 .stats-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
+    width: 100%;
 }
 
 .stat-card {
@@ -1007,16 +1061,20 @@ textarea {
     align-items: center;
     text-align: center;
     gap: 4px;
+    min-width: 0;
+    padding: 16px 12px;
 }
 
 .stat-card strong {
-    font-size: 1.5rem;
+    font-size: 1.4rem;
     color: var(--accent-light);
+    word-break: break-word;
 }
 
 .stat-card span {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     color: var(--muted);
+    word-break: break-word;
 }
 
 .menu-panel {
@@ -1057,6 +1115,7 @@ textarea {
     gap: 10px;
     z-index: 200;
     pointer-events: none;
+    max-width: calc(100vw - 48px);
 }
 
 .toast {
@@ -1070,6 +1129,7 @@ textarea {
     font-weight: 600;
     pointer-events: auto;
     animation: slideIn 180ms ease-out;
+    word-break: break-word;
 }
 
 .toast.toast-success {
