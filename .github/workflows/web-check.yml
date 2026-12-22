@@ -1,226 +1,125 @@
-/**
- * Путь: Бесконечная RPG 4.0
- * Главный модуль SPA приложения (роутинг, переключение страниц, инициализация).
- */
+name: "RPG 4.0 — Проверка веб-сайта и браузера"
 
-import { CONFIG } from './config.js';
-import { tg } from './telegram.js';
-import { auth } from './auth.js';
-import { initializeStoryCreation } from './story-creation.js';
-import { initializeStories } from './stories.js';
+on:
+  push:
+    branches:
+      - rpg-v4
+      - main
+    paths:
+      - 'web/**'
+      - '.github/workflows/web-check.yml'
+      - 'web_structure_test.py'
+      - 'web_browser_test.py'
+      - 'web_api_test.py'
+  pull_request:
+    branches:
+      - rpg-v4
+      - main
+  workflow_dispatch:
 
-class AppController {
-    constructor() {
-        this.currentPage = 'home';
-        this.toasts = [];
-        this.routes = [
-            'home',
-            'create',
-            'stories',
-            'chat',
-            'profile',
-            'achievements',
-            'settings',
-            'admin'
-        ];
-    }
+concurrency:
+  group: web-check-${{ github.ref }}
+  cancel-in-progress: true
 
-    /**
-     * Инициализация веб-приложения.
-     */
-    async init() {
-        try {
-            this.setupNavigation();
-            this.setupTheme();
-            this.setupGlobalEvents();
+jobs:
+  structure:
+    name: "Website Structure and JavaScript Syntax"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: "Клонирование репозитория"
+        uses: actions/checkout@v4
 
-            // Проверяем авторизацию
-            const isAuth = await auth.init();
-            this.updateAccountStatusUI(isAuth);
+      - name: "Настройка Python 3.12"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
 
-            // Инициализация модулей создания и списков историй
-            initializeStoryCreation();
-            initializeStories();
+      - name: "Установка зависимостей"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-            // Обработка начального роута из хеша
-            const initialHash = window.location.hash.replace('#', '') || 'home';
-            this.navigate(initialHash, false);
+      - name: "Проверка структуры веб-сайта и ES модулей"
+        run: |
+          python web_structure_test.py
 
-            console.log('RPG 4.0 Web Client successfully initialized.');
-        } catch (error) {
-            console.error('App init error:', error);
-            this.showToast('Ошибка инициализации приложения', 'error');
-        }
-    }
+  browser:
+    name: "Chromium Desktop and Mobile Interface"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: "Клонирование репозитория"
+        uses: actions/checkout@v4
 
-    /**
-     * Переход на указанную страницу.
-     */
-    navigate(pageId, updateHash = true) {
-        if (!this.routes.includes(pageId)) {
-            pageId = 'home';
-        }
+      - name: "Настройка Python 3.12"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
 
-        // Защита админки
-        if (pageId === 'admin' && !auth.isAdmin()) {
-            this.showToast('Доступ к панели администратора запрещён', 'error');
-            pageId = 'home';
-        }
+      - name: "Установка зависимостей"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
 
-        this.currentPage = pageId;
+      - name: "Тестирование браузерного рендера Playwright"
+        run: |
+          python web_browser_test.py
 
-        // Переключение контейнеров
-        document.querySelectorAll('.page-view').forEach((page) => {
-            page.classList.remove('active');
-        });
+  client-api:
+    name: "Telegram Authorization and Client API"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: "Клонирование репозитория"
+        uses: actions/checkout@v4
 
-        const activePage = document.getElementById(`page-${pageId}`);
-        if (activePage) {
-            activePage.classList.add('active');
-        }
+      - name: "Настройка Python 3.12"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
 
-        // Обновление ссылок меню (десктоп и мобильное)
-        document.querySelectorAll('[data-page]').forEach((link) => {
-            const target = link.getAttribute('data-page');
-            link.classList.toggle('active', target === pageId);
-        });
+      - name: "Установка зависимостей"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
 
-        // Заголовок в Topbar
-        const titles = {
-            home: 'Главная',
-            create: 'Новая история',
-            stories: 'Мои истории',
-            chat: 'Хроники',
-            profile: 'Профиль игрока',
-            achievements: 'Достижения',
-            settings: 'Настройки',
-            admin: 'Управление системой'
-        };
-        const topbarTitle = document.getElementById('topbar-title');
-        if (topbarTitle) {
-            topbarTitle.textContent = titles[pageId] || 'Путь: RPG 4.0';
-        }
+      - name: "Тестирование клиентского API и Telegram SDK"
+        run: |
+          python web_api_test.py
 
-        if (updateHash) {
-            window.location.hash = pageId;
-        }
-
-        // Обновление Telegram BackButton
-        if (pageId === 'home') {
-            tg.hideBackButton();
-        } else {
-            tg.showBackButton(() => this.navigate('home'));
-        }
-
-        // Оповещение модулей
-        window.dispatchEvent(new CustomEvent('page-changed', { detail: { page: pageId } }));
-    }
-
-    /**
-     * Настройка навигации по ссылкам data-page.
-     */
-    setupNavigation() {
-        document.addEventListener('click', (e) => {
-            const pageLink = e.target.closest('[data-page]');
-            if (pageLink) {
-                e.preventDefault();
-                const pageId = pageLink.getAttribute('data-page');
-                this.navigate(pageId);
-            }
-        });
-
-        window.addEventListener('hashchange', () => {
-            const hash = window.location.hash.replace('#', '') || 'home';
-            if (hash !== this.currentPage) {
-                this.navigate(hash, false);
-            }
-        });
-    }
-
-    /**
-     * Установка сохраненной темы.
-     */
-    setupTheme() {
-        const savedTheme = localStorage.getItem('rpg_theme') || CONFIG.defaultTheme;
-        this.setTheme(savedTheme);
-    }
-
-    setTheme(themeId) {
-        document.documentElement.setAttribute('data-theme', themeId);
-        localStorage.setItem('rpg_theme', themeId);
-
-        // Обновление Telegram Header Color
-        if (themeId === 'light') {
-            tg.setHeaderColor('#ffffff');
-            tg.setBackgroundColor('#f8f9fa');
-        } else {
-            tg.setHeaderColor('#0b0e14');
-            tg.setBackgroundColor('#0b0e14');
-        }
-    }
-
-    /**
-     * Обновление статуса аккаунта в шапке/сайдбаре.
-     */
-    updateAccountStatusUI(isAuth) {
-        const user = auth.getUser();
-        const profileLink = document.getElementById('nav-profile');
-        const adminLinks = document.querySelectorAll('.nav-admin-only');
-
-        if (profileLink && user) {
-            const nameEl = profileLink.querySelector('.nav-label');
-            if (nameEl) nameEl.textContent = user.username || user.first_name || 'Профиль';
-        }
-
-        // Отображение админ-панели
-        const isAdmin = auth.isAdmin();
-        adminLinks.forEach((el) => {
-            el.style.display = isAdmin ? 'flex' : 'none';
-        });
-    }
-
-    /**
-     * Система всплывающих уведомлений (Toast).
-     */
-    showToast(message, type = 'info', duration = 3500) {
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-
-        const toast = document.createElement('div');
-        toast.className = `toast toast-${type}`;
-        toast.setAttribute('role', 'alert');
-        toast.textContent = message;
-
-        container.appendChild(toast);
-
-        // Вибрация в Telegram
-        if (type === 'error') {
-            tg.hapticNotification('error');
-        } else if (type === 'success') {
-            tg.hapticNotification('success');
-        }
-
-        setTimeout(() => {
-            toast.classList.add('fade-out');
-            setTimeout(() => toast.remove(), 300);
-        }, duration);
-    }
-
-    setupGlobalEvents() {
-        // Поддержка системного изменения цветовой темы
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-            if (!localStorage.getItem('rpg_theme')) {
-                this.setTheme(e.matches ? 'midnight' : 'light');
-            }
-        });
-    }
-}
-
-export const app = new AppController();
-
-// Старт приложения при готовности DOM
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => app.init());
-} else {
-    app.init();
-}
+  complete:
+    name: "Complete Website Verification"
+    runs-on: ubuntu-latest
+    needs: [structure, browser, client-api]
+    if: always()
+    steps:
+      - name: "Проверить все вакансии на сайте"
+        env:
+          STRUCTURE_RESULT: ${{ needs.structure.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          API_RESULT: ${{ needs.client-api.result }}
+        run: |
+          echo "Structure: $STRUCTURE_RESULT"
+          echo "Browser: $BROWSER_RESULT"
+          echo "Client API: $API_RESULT"
+          if [ "$STRUCTURE_RESULT" != "success" ]; then
+            echo "Website structure verification failed."
+            exit 1
+          fi
+          if [ "$BROWSER_RESULT" != "success" ]; then
+            echo "Browser verification failed."
+            exit 1
+          fi
+          if [ "$API_RESULT" != "success" ]; then
+            echo "Client API verification failed."
+            exit 1
+          fi
+          echo "All website checks passed."
+          echo "# RPG 4.0 Website" >> "$GITHUB_STEP_SUMMARY"
+          echo "All automated website checks passed." >> "$GITHUB_STEP_SUMMARY"
