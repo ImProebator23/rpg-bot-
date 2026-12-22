@@ -1,206 +1,232 @@
-/**
- * Путь: Бесконечная RPG 4.0
- * Главный контроллер SPA приложения, роутер и синхронизация тем
- */
+import { config } from "./config.js";
+import { auth, isPreviewMode } from "./auth.js";
+import { api } from "./api.js";
 
-import { CONFIG } from './config.js';
-import { tg } from './telegram.js';
-import { auth, isPreviewMode } from './auth.js';
-import { storiesController } from './stories.js';
-import { storyCreationController } from './story-creation.js';
+class App {
+  constructor() {
+    this.currentPage = "home";
+    this.pages = {};
+    this.navButtons = {};
+    this.toastContainer = null;
+  }
 
-export class AppController {
-    constructor() {
-        this.currentPage = null;
-        this.toastTimeout = null;
-        this.initialized = false;
+  async init() {
+    try {
+      this.cacheDomElements();
+      this.bindEvents();
+      this.initTheme();
+
+      await auth.init();
+
+      if (isPreviewMode()) {
+        this.renderPreviewBadge();
+      }
+
+      this.updateAdminVisibility();
+      this.navigateTo("home");
+
+      console.info("Путь 4.0 SPA клиент инициализирован");
+    } catch (err) {
+      console.error("Ошибка при инициализации приложения:", err);
+      this.showToast("Ошибка запуска приложения: " + err.message, "error");
+    }
+  }
+
+  cacheDomElements() {
+    this.toastContainer = document.getElementById("toast-container");
+
+    const pageNames = ["home", "chat", "profile", "achievements", "settings", "admin"];
+    for (const name of pageNames) {
+      const el = document.getElementById(`page-${name}`);
+      if (el) {
+        this.pages[name] = el;
+      }
     }
 
-    /**
-     * Точка входа в приложение
-     */
-    async init() {
-        if (this.initialized) return;
-        this.initialized = true;
+    const navNames = ["home", "chat", "profile", "achievements", "settings", "admin"];
+    for (const name of navNames) {
+      const el = name === "admin"
+        ? document.getElementById("admin-nav")
+        : document.getElementById(`nav-${name}`);
+      if (el) {
+        this.navButtons[name] = el;
+      }
+    }
+  }
 
-        const appElement = document.getElementById('app');
-        if (appElement) {
-            appElement.removeAttribute('hidden');
+  bindEvents() {
+    for (const [pageName, btn] of Object.entries(this.navButtons)) {
+      btn.addEventListener("click", () => {
+        this.navigateTo(pageName);
+      });
+    }
+
+    const themeSelect = document.getElementById("setting-theme");
+    if (themeSelect) {
+      themeSelect.addEventListener("change", (e) => {
+        this.setTheme(e.target.value);
+      });
+    }
+
+    const fontSelect = document.getElementById("setting-font");
+    if (fontSelect) {
+      fontSelect.addEventListener("change", (e) => {
+        this.setFont(e.target.value);
+      });
+    }
+
+    const genreCards = document.querySelectorAll(".genre-card");
+    for (const card of genreCards) {
+      card.addEventListener("click", () => {
+        const genre = card.getAttribute("data-genre");
+        const select = document.getElementById("story-genre");
+        if (select && genre) {
+          select.value = genre;
+          const formCard = document.querySelector(".form-card");
+          if (formCard) {
+            formCard.scrollIntoView({ behavior: "smooth" });
+          }
         }
+      });
+    }
 
-        tg.init();
+    const newStoryForm = document.getElementById("new-story-form");
+    if (newStoryForm) {
+      newStoryForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        this.startStoryFromForm(newStoryForm);
+      });
+    }
 
-        this.applySavedTheme();
-        this.applySavedFont();
-
-        this.bindEvents();
-
-        try {
-            await auth.init();
-        } catch (err) {
-            console.warn('[App] Auth init warning:', err);
+    const copyInviteBtn = document.getElementById("btn-copy-invite");
+    if (copyInviteBtn) {
+      copyInviteBtn.addEventListener("click", () => {
+        const codeInput = document.getElementById("invite-code");
+        if (codeInput && navigator.clipboard) {
+          navigator.clipboard.writeText(codeInput.value)
+            .then(() => this.showToast("Код скопирован!", "success"))
+            .catch(() => this.showToast("Не удалось скопировать код", "error"));
         }
+      });
+    }
+  }
 
-        this.updatePreviewBadge();
-
-        storiesController.init();
-        storyCreationController.init();
-
-        this.handleRoute();
+  navigateTo(pageName) {
+    if (!this.pages[pageName]) {
+      return;
     }
 
-    bindEvents() {
-        window.addEventListener('hashchange', () => this.handleRoute());
-
-        document.addEventListener('click', (event) => {
-            const target = event.target.closest('[data-nav]');
-            if (!target) return;
-
-            const page = target.getAttribute('data-nav');
-            if (page) {
-                event.preventDefault();
-                this.navigateTo(page);
-            }
-        });
-
-        auth.subscribe(() => {
-            this.updatePreviewBadge();
-        });
+    for (const [name, el] of Object.entries(this.pages)) {
+      if (name === pageName) {
+        el.classList.add("active");
+      } else {
+        el.classList.remove("active");
+      }
     }
 
-    handleRoute() {
-        const hash = window.location.hash.replace(/^#\/?/, '').trim();
-        const validPages = ['home', 'create', 'stories', 'chat', 'profile', 'achievements', 'settings', 'admin'];
+    for (const [name, btn] of Object.entries(this.navButtons)) {
+      if (name === pageName) {
+        btn.classList.add("active");
+      } else {
+        btn.classList.remove("active");
+      }
+    }
 
-        let targetPage = 'home';
-        let routeParam = null;
+    this.currentPage = pageName;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
-        if (hash) {
-            const parts = hash.split('/');
-            if (validPages.includes(parts[0])) {
-                targetPage = parts[0];
-                routeParam = parts[1] || null;
-            }
+  setTheme(themeName) {
+    if (config.themes.includes(themeName)) {
+      document.body.setAttribute("data-theme", themeName);
+      localStorage.setItem("rpg_theme", themeName);
+    }
+  }
+
+  setFont(fontName) {
+    if (config.fonts.includes(fontName)) {
+      document.body.setAttribute("data-font", fontName);
+      localStorage.setItem("rpg_font", fontName);
+    }
+  }
+
+  initTheme() {
+    const savedTheme = localStorage.getItem("rpg_theme") || config.defaultTheme;
+    const savedFont = localStorage.getItem("rpg_font") || config.defaultFont;
+    this.setTheme(savedTheme);
+    this.setFont(savedFont);
+
+    const themeSelect = document.getElementById("setting-theme");
+    if (themeSelect) {
+      themeSelect.value = savedTheme;
+    }
+    const fontSelect = document.getElementById("setting-font");
+    if (fontSelect) {
+      fontSelect.value = savedFont;
+    }
+  }
+
+  updateAdminVisibility() {
+    const adminNav = document.getElementById("admin-nav");
+    if (!adminNav) return;
+
+    if (auth.isAdmin()) {
+      adminNav.removeAttribute("hidden");
+    } else {
+      adminNav.setAttribute("hidden", "");
+    }
+  }
+
+  renderPreviewBadge() {
+    const headerStatus = document.querySelector(".header-status");
+    if (!headerStatus) return;
+
+    const badge = document.createElement("span");
+    badge.className = "preview-mode-badge";
+    badge.textContent = "Демо-режим";
+    headerStatus.appendChild(badge);
+  }
+
+  startStoryFromForm(form) {
+    const formData = new FormData(form);
+    const storyParams = {
+      genre: formData.get("genre"),
+      difficulty: formData.get("difficulty"),
+      length: formData.get("length"),
+      perspective: formData.get("perspective"),
+      style: formData.get("style"),
+      description: formData.get("description"),
+      action: formData.get("action")
+    };
+
+    this.showToast("Создаём мир...", "info");
+    this.navigateTo("chat");
+  }
+
+  showToast(message, type = "info") {
+    if (!this.toastContainer) return;
+
+    const toast = document.createElement("div");
+    toast.className = `toast toast-${type}`;
+    toast.textContent = String(message);
+
+    this.toastContainer.appendChild(toast);
+
+    setTimeout(() => {
+      toast.classList.add("toast-fadeout");
+      setTimeout(() => {
+        if (toast.parentNode) {
+          toast.parentNode.removeChild(toast);
         }
-
-        this.showPage(targetPage, routeParam);
-    }
-
-    navigateTo(page, param = null) {
-        if (param) {
-            window.location.hash = `#${page}/${param}`;
-        } else {
-            window.location.hash = `#${page}`;
-        }
-    }
-
-    showPage(pageId, param = null) {
-        const pages = document.querySelectorAll('.page');
-        pages.forEach((page) => {
-            page.classList.remove('page--active');
-        });
-
-        const targetPage = document.getElementById(`page-${pageId}`);
-        if (targetPage) {
-            targetPage.classList.add('page--active');
-            this.currentPage = pageId;
-            window.scrollTo({ top: 0, behavior: 'instant' });
-        } else {
-            const homePage = document.getElementById('page-home');
-            if (homePage) {
-                homePage.classList.add('page--active');
-                this.currentPage = 'home';
-            }
-        }
-
-        const navItems = document.querySelectorAll('.bottom-nav__item');
-        navItems.forEach((item) => {
-            if (item.getAttribute('data-nav') === this.currentPage) {
-                item.classList.add('bottom-nav__item--active');
-            } else {
-                item.classList.remove('bottom-nav__item--active');
-            }
-        });
-
-        if (this.currentPage === 'home') {
-            storiesController.loadRecentStories();
-        } else if (this.currentPage === 'stories') {
-            storiesController.loadStories();
-        } else if (this.currentPage === 'create') {
-            storyCreationController.resetForm();
-        }
-
-        if (this.currentPage !== 'home') {
-            tg.showBackButton(() => this.navigateTo('home'));
-        } else {
-            tg.hideBackButton();
-        }
-    }
-
-    updatePreviewBadge() {
-        const badge = document.getElementById('preview-badge');
-        if (!badge) return;
-
-        if (isPreviewMode()) {
-            badge.removeAttribute('hidden');
-        } else {
-            badge.setAttribute('hidden', '');
-        }
-    }
-
-    applySavedTheme() {
-        try {
-            const savedTheme = localStorage.getItem('rpg_theme') || 'midnight';
-            document.documentElement.setAttribute('data-theme', savedTheme);
-        } catch (_) {}
-    }
-
-    applySavedFont() {
-        try {
-            const savedFont = localStorage.getItem('rpg_font') || 'default';
-            document.documentElement.setAttribute('data-font', savedFont);
-        } catch (_) {}
-    }
-
-    showToast(message, type = 'info', duration = 3000) {
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-
-        const toast = document.createElement('div');
-        toast.className = `toast toast--${type}`;
-
-        const iconSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        iconSvg.setAttribute('class', 'icon toast__icon');
-        const iconUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-        const iconName = type === 'success' ? 'check' : type === 'error' ? 'alert-circle' : 'info';
-        iconUse.setAttribute('href', `#icon-${iconName}`);
-        iconSvg.appendChild(iconUse);
-
-        const msgSpan = document.createElement('span');
-        msgSpan.className = 'toast__message';
-        msgSpan.textContent = message || '';
-
-        toast.appendChild(iconSvg);
-        toast.appendChild(msgSpan);
-
-        container.appendChild(toast);
-        requestAnimationFrame(() => toast.classList.add('toast--visible'));
-
-        setTimeout(() => {
-            toast.classList.remove('toast--visible');
-            setTimeout(() => toast.remove(), 300);
-        }, duration);
-    }
+      }, 300);
+    }, 3000);
+  }
 }
 
-export const app = new AppController();
+export const app = new App();
 
-if (typeof window !== 'undefined') {
-    window.app = app;
-}
-
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => app.init());
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => app.init());
 } else {
-    app.init();
+  app.init();
 }
