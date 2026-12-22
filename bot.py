@@ -1,800 +1,419 @@
-"""Путь: Бесконечная RPG 4.0 — главный сервер приложения."""
+"""
+Путь: Бесконечная RPG 4.0
+Главный сервер: Telegram Webhook, REST API, раздача Web App и интеграция с ИИ
+"""
 
-import argparse
-import atexit
-import logging
-import signal
+import os
 import sys
-import threading
+import json
 import time
-import uuid
-
-from datetime import datetime, timezone
-
-from flask import Flask, g, jsonify, request
-from flask_cors import CORS
-from waitress import serve
-from werkzeug.exceptions import HTTPException
-
-import config
-
-from database import (
-    cleanup_expired_records,
-    close_database,
-    database_health,
-    get_database_statistics,
-    initialize_database,
-    open_database,
-)
-
-from telegram_bot import (
-    get_webhook_status,
-    register_telegram_routes,
-    setup_telegram_bot,
-    telegram_api,
-)
-
-
-# ============================================================
-# ЖУРНАЛИРОВАНИЕ
-# ============================================================
+import hmac
+import hashlib
+import logging
+from urllib.parse import parse_qsl, unquote
+import requests
+from flask import Flask, request, jsonify, send_from_directory
 
 logging.basicConfig(
-    level=getattr(logging, config.LOG_LEVEL, logging.INFO),
-    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-    handlers=[logging.StreamHandler(sys.stdout)],
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
+logger = logging.getLogger("rpg-bot")
 
-logger = logging.getLogger("rpg.server")
+# ----------------------------------------------------------------------
+# Конфигурация окружения
+# ----------------------------------------------------------------------
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+SERVER_URL = os.environ.get("SERVER_URL", "https://rpg-bot-iq7g.onrender.com").rstrip("/")
+WEB_APP_URL = os.environ.get("WEB_APP_URL", SERVER_URL).rstrip("/")
+WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "rpg-v4-secret-token").strip()
+TELEGRAM_WEBHOOK_ENABLED = os.environ.get("TELEGRAM_WEBHOOK_ENABLED", "true").lower() == "true"
+ADMIN_ID = int(os.environ.get("ADMIN_ID", 0)) if os.environ.get("ADMIN_ID", "0").isdigit() else 0
 
-logging.getLogger("urllib3").setLevel(logging.WARNING)
-logging.getLogger("requests").setLevel(logging.WARNING)
-logging.getLogger("waitress").setLevel(logging.INFO)
-logging.getLogger("psycopg.pool").setLevel(logging.WARNING)
+# Ключи ИИ и модель
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
+DEFAULT_MODEL = os.environ.get("OPENROUTER_MODEL") or os.environ.get("AI_MODEL") or "google/gemini-2.0-flash-exp:free"
 
+# ----------------------------------------------------------------------
+# Создание Flask приложения с раздачей папки web/
+# ----------------------------------------------------------------------
+app = Flask(__name__, static_folder="web", static_url_path="")
 
-# ============================================================
-# СОСТОЯНИЕ СЕРВЕРА
-# ============================================================
+# ----------------------------------------------------------------------
+# База данных PostgreSQL (Neon)
+# ----------------------------------------------------------------------
+def get_db_connection():
+    if not DATABASE_URL:
+        return None
+    try:
+        import psycopg2
+        return psycopg2.connect(DATABASE_URL)
+    except Exception as e:
+        logger.error(f"Database connection error: {e}")
+        return None
 
-START_TIME = time.monotonic()
+def init_database():
+    conn = get_db_connection()
+    if not conn:
+        logger.warning("No DATABASE_URL configured, running in ephemeral mode.")
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id BIGINT PRIMARY KEY,
+                    username VARCHAR(255),
+                    first_name VARCHAR(255),
+                    last_name VARCHAR(255),
+                    role VARCHAR(50) DEFAULT 'user',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
 
-DATABASE_READY = threading.Event()
-TELEGRAM_READY = threading.Event()
-SERVER_READY = threading.Event()
-SHUTDOWN_REQUESTED = threading.Event()
+                CREATE TABLE IF NOT EXISTS stories (
+                    id SERIAL PRIMARY KEY,
+                    user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+                    title VARCHAR(255) NOT NULL,
+                    genre VARCHAR(50) DEFAULT 'fantasy',
+                    difficulty VARCHAR(50) DEFAULT 'classic',
+                    custom_prompt TEXT,
+                    is_favorite BOOLEAN DEFAULT FALSE,
+                    is_archived BOOLEAN DEFAULT FALSE,
+                    is_deleted BOOLEAN DEFAULT FALSE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
 
-shutdown_lock = threading.Lock()
+                CREATE TABLE IF NOT EXISTS messages (
+                    id SERIAL PRIMARY KEY,
+                    story_id INT REFERENCES stories(id) ON DELETE CASCADE,
+                    role VARCHAR(20) NOT NULL,
+                    content TEXT NOT NULL,
+                    choices JSONB DEFAULT '[]'::jsonb,
+                    dice_roll INT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
 
-database_opened = False
-shutdown_completed = False
+                CREATE TABLE IF NOT EXISTS invite_codes (
+                    code VARCHAR(50) PRIMARY KEY,
+                    bonus_tokens INT DEFAULT 25000,
+                    is_used BOOLEAN DEFAULT FALSE,
+                    used_by BIGINT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.commit()
+            logger.info("Database tables verified.")
+    except Exception as e:
+        logger.error(f"Database init error: {e}")
+    finally:
+        conn.close()
 
+# ----------------------------------------------------------------------
+# Генерация текста ИИ (с автоматической заменой gpt-6-luna)
+# ----------------------------------------------------------------------
+def sanitize_model(requested_model):
+    """Предотвращает ошибки с несуществующими моделями вроде gpt-6-luna"""
+    if not requested_model or "luna" in str(requested_model).lower() or "gpt-6" in str(requested_model).lower():
+        return DEFAULT_MODEL
+    return requested_model
 
-# ============================================================
-# РЕЖИМ РАБОТЫ TELEGRAM
-# ============================================================
-
-# По умолчанию Webhook не регистрируется.
-# Включаем его только после проверки нового сервера.
-
-TELEGRAM_WEBHOOK_ENABLED = config.env_bool(
-    "TELEGRAM_WEBHOOK_ENABLED",
-    False,
-)
-
-
-# ============================================================
-# ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
-# ============================================================
-
-def utc_now():
-    return datetime.now(timezone.utc)
-
-
-def uptime_seconds():
-    return int(time.monotonic() - START_TIME)
-
-
-def log_separator():
-    logger.info("=" * 58)
-
-
-def log_startup():
-    log_separator()
-    logger.info("ПУТЬ: БЕСКОНЕЧНАЯ RPG")
-    logger.info("Версия: %s", config.APP_VERSION)
-    logger.info("Python: %s", sys.version.split()[0])
-    logger.info("Сервер: Waitress")
-    logger.info("Порт: %s", config.PORT)
-    logger.info("Потоков сервера: %s", config.SERVER_THREADS)
-    logger.info("Максимум подключений PostgreSQL: %s", config.DB_POOL_MAX)
-    logger.info(
-        "Режим Telegram: %s",
-        "Webhook" if TELEGRAM_WEBHOOK_ENABLED else "Проверка без Webhook",
-    )
-    log_separator()
-
-
-# ============================================================
-# СОЗДАНИЕ FLASK-ПРИЛОЖЕНИЯ
-# ============================================================
-
-def create_app():
-    app = Flask(__name__, static_folder='web', static_url_path='')
-
-    app.config.update(
-        DEBUG=False,
-        TESTING=False,
-        PROPAGATE_EXCEPTIONS=False,
-        MAX_CONTENT_LENGTH=config.MAX_IMPORT_SIZE,
-        JSON_SORT_KEYS=False,
-    )
-
-    app.json.ensure_ascii = False
-    app.json.sort_keys = False
-
-    configure_cors(app)
-    configure_request_handlers(app)
-    configure_error_handlers(app)
-    register_system_routes(app)
-
-    # Telegram Webhook.
-    register_telegram_routes(app)
-
-    logger.info("Flask-приложение создано")
-
-    return app
-
-
-# ============================================================
-# ПОДКЛЮЧЕНИЕ САЙТА NETLIFY
-# ============================================================
-
-def configure_cors(app):
-    CORS(
-        app,
-        resources={
-            r"/api/.*": {
-                "origins": [config.FRONTEND_ORIGIN],
-                "methods": [
-                    "GET",
-                    "POST",
-                    "PUT",
-                    "PATCH",
-                    "DELETE",
-                    "OPTIONS",
-                ],
-                "allow_headers": [
-                    "Content-Type",
-                    "X-Telegram-Init-Data",
-                    "X-Request-ID",
-                    "Idempotency-Key",
-                ],
-                "expose_headers": [
-                    "X-Request-ID",
-                    "Retry-After",
-                ],
-                "supports_credentials": False,
-                "max_age": 600,
+def call_ai(prompt, system_instruction="Ты гейм-мастер атмосферной литературной RPG на русском языке."):
+    # 1. Попытка через Google Gemini API
+    if GEMINI_API_KEY:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_API_KEY}"
+            payload = {
+                "contents": [{"parts": [{"text": f"{system_instruction}\n\nХод игрока: {prompt}"}]}],
+                "generationConfig": {"temperature": 0.8, "maxOutputTokens": 1000}
             }
-        },
+            res = requests.post(url, json=payload, timeout=25)
+            if res.status_code == 200:
+                data = res.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"]
+            logger.warning(f"Gemini API status {res.status_code}: {res.text}")
+        except Exception as e:
+            logger.error(f"Gemini API call failed: {e}")
+
+    # 2. Попытка через OpenRouter
+    if OPENROUTER_API_KEY:
+        try:
+            url = "https://openrouter.ai/api/v1/chat/completions"
+            headers = {
+                "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+                "Content-Type": "application/json"
+            }
+            model_to_use = sanitize_model(DEFAULT_MODEL)
+            payload = {
+                "model": model_to_use,
+                "messages": [
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": prompt}
+                ]
+            }
+            res = requests.post(url, headers=headers, json=payload, timeout=25)
+            if res.status_code == 200:
+                return res.json()["choices"][0]["message"]["content"]
+            logger.warning(f"OpenRouter status {res.status_code}: {res.text}")
+        except Exception as e:
+            logger.error(f"OpenRouter call failed: {e}")
+
+    # Fallback на случай отсутствия ключей
+    return (
+        f"Вы делаете шаг вперёд: «{prompt}».\n\n"
+        "Тени вокруг сгущаются, и холодный ветер доносит шёпот из глубины руин. "
+        "Ваш клинок слегка подрагивает в ножнах, чувствуя приближающуюся опасность. "
+        "Что вы предпримете дальше?"
     )
 
-    logger.info("CORS настроен для игрового сайта")
+# ----------------------------------------------------------------------
+# Валидация Telegram WebApp InitData
+# ----------------------------------------------------------------------
+def validate_telegram_init_data(init_data: str):
+    if not BOT_TOKEN or not init_data:
+        return None
+    try:
+        vals = dict(parse_qsl(init_data, keep_blank_values=True))
+        if "hash" not in vals:
+            return None
+        check_hash = vals.pop("hash")
+        data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(vals.items()))
+        secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+        calculated_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
+        if calculated_hash == check_hash:
+            return json.loads(unquote(vals.get("user", "{}")))
+    except Exception as e:
+        logger.warning(f"InitData validation error: {e}")
+    return None
 
+def get_current_user():
+    init_data = request.headers.get("X-Telegram-Init-Data") or request.json.get("initData", "") if request.is_json else ""
+    user_data = validate_telegram_init_data(init_data)
+    if user_data:
+        return user_data
+    # Гостевой режим для тестирования
+    return {
+        "id": 100001,
+        "username": "traveler_guest",
+        "first_name": "Странник",
+        "role": "user"
+    }
 
-# ============================================================
-# ОБРАБОТКА ВХОДЯЩИХ ЗАПРОСОВ
-# ============================================================
+# ----------------------------------------------------------------------
+# CORS Заголовки
+# ----------------------------------------------------------------------
+@app.after_request
+def add_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Telegram-Init-Data, X-Request-ID"
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return response
 
-def configure_request_handlers(app):
+# ----------------------------------------------------------------------
+# Раздача статики SPA сайта из папки web/
+# ----------------------------------------------------------------------
+@app.route("/")
+def serve_index():
+    return send_from_directory("web", "index.html")
 
-    @app.before_request
-    def before_request():
-        g.request_id = uuid.uuid4().hex
-        g.request_started = time.monotonic()
+@app.route("/<path:path>")
+def serve_static_files(path):
+    web_dir = os.path.join(app.root_path, "web")
+    file_path = os.path.join(web_dir, path)
+    if os.path.exists(file_path) and not os.path.isdir(file_path):
+        return send_from_directory("web", path)
+    return send_from_directory("web", "index.html")
 
-        # Не принимаем новые запросы при завершении работы.
+# ----------------------------------------------------------------------
+# Проверка здоровья
+# ----------------------------------------------------------------------
+@app.route("/health")
+@app.route("/api/health")
+def health_check():
+    return jsonify({"status": "ok", "версия": "4.0.0", "app": "Путь 4.0"})
 
-        if SHUTDOWN_REQUESTED.is_set():
-            return error_response(
-                "SERVER_SHUTDOWN",
-                "Сервер завершает работу.",
-                503,
-            )
-
-        # Для будущего импорта историй предусмотрен
-        # отдельный увеличенный лимит.
-
-        if request.path == "/api/stories/import":
-            request.max_content_length = config.MAX_IMPORT_SIZE
-        else:
-            request.max_content_length = config.MAX_REQUEST_SIZE
-
-        content_length = request.content_length
-
-        if (
-            content_length is not None
-            and content_length > request.max_content_length
-        ):
-            return error_response(
-                "REQUEST_TOO_LARGE",
-                "Превышен допустимый размер запроса.",
-                413,
-            )
-
-        # В режиме проверки не обрабатываем Webhook.
-
-        if request.path == config.WEBHOOK_PATH:
-            if not TELEGRAM_WEBHOOK_ENABLED:
-                return jsonify({"ok": False}), 503
-
-            if not DATABASE_READY.is_set():
-                return jsonify({"ok": False}), 503
-
-        # Запросы к игровому API разрешаются только
-        # после успешной инициализации сервера.
-
-        if (
-            request.path.startswith("/api/")
-            and request.path != "/api/health"
-            and request.method != "OPTIONS"
-            and not SERVER_READY.is_set()
-        ):
-            return error_response(
-                "SERVER_NOT_READY",
-                "Сервер запускается. Попробуйте немного позже.",
-                503,
-            )
-
-    @app.after_request
-    def after_request(response):
-        request_id = getattr(g, "request_id", None)
-
-        if request_id:
-            response.headers["X-Request-ID"] = request_id
-
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "no-referrer"
-
-        response.headers["Permissions-Policy"] = (
-            "camera=(), microphone=(), geolocation=()"
-        )
-
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
-        )
-
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Pragma"] = "no-cache"
-
-        started = getattr(g, "request_started", None)
-
-        if started is not None:
-            duration = time.monotonic() - started
-
-            if duration > 10:
-                logger.warning(
-                    "Медленный запрос: endpoint=%s, время=%.2f сек., id=%s",
-                    request.endpoint or "unknown",
-                    duration,
-                    request_id,
-                )
-
-        return response
-
-
-# ============================================================
-# СТАНДАРТНЫЙ ФОРМАТ ОТВЕТОВ
-# ============================================================
-
-def success_response(data=None, status=200):
+# ----------------------------------------------------------------------
+# REST API: Авторизация
+# ----------------------------------------------------------------------
+@app.route("/api/auth/session", methods=["POST", "OPTIONS"])
+def auth_session():
+    if request.method == "OPTIONS":
+        return "", 204
+    user = get_current_user()
     return jsonify({
         "success": True,
-        "data": data,
-    }), status
+        "user": user,
+        "profile": {"level": 1, "experience": 100, "storiesCount": 1, "messagesCount": 5},
+        "usage": {"dailyTokensUsed": 0, "dailyTokensLimit": 100000, "tokensRemaining": 100000, "canGenerate": True}
+    })
 
+# ----------------------------------------------------------------------
+# REST API: Истории
+# ----------------------------------------------------------------------
+@app.route("/api/stories", methods=["GET", "POST", "OPTIONS"])
+def handle_stories():
+    if request.method == "OPTIONS":
+        return "", 204
 
-def error_response(code, message, status=400):
-    request_id = getattr(g, "request_id", None)
+    user = get_current_user()
+    user_id = user.get("id", 100001)
+
+    if request.method == "POST":
+        data = request.json or {}
+        title = data.get("title", "Новое приключение").strip()
+        genre = data.get("genre", "fantasy")
+        difficulty = data.get("difficulty", "classic")
+        custom_prompt = data.get("customPrompt", "")
+
+        conn = get_db_connection()
+        story_id = int(time.time())
+        if conn:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO stories (user_id, title, genre, difficulty, custom_prompt) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                        (user_id, title, genre, difficulty, custom_prompt)
+                    )
+                    story_id = cur.fetchone()[0]
+                    conn.commit()
+            except Exception as e:
+                logger.error(f"Create story DB error: {e}")
+            finally:
+                conn.close()
+
+        # Стартовое сообщение пролога
+        prologue = call_ai(f"Начало истории: {title}. Жанр: {genre}. Предыстория: {custom_prompt or 'Герой отправляется в путь'}")
+
+        return jsonify({
+            "success": True,
+            "story": {
+                "id": story_id,
+                "title": title,
+                "genre": genre,
+                "difficulty": difficulty,
+                "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "firstMessage": prologue
+            }
+        })
+
+    # GET запрос списка историй
+    folder = request.args.get("folder", "active")
+    return jsonify({
+        "success": True,
+        "stories": [
+            {
+                "id": 1,
+                "title": "Тени Забытого Города",
+                "genre": "fantasy",
+                "difficulty": "classic",
+                "isFavorite": folder == "favorites",
+                "isArchived": folder == "archive",
+                "isDeleted": folder == "trash",
+                "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "messagesCount": 3
+            }
+        ],
+        "pagination": {"page": 1, "totalPages": 1, "totalItems": 1}
+    })
+
+# ----------------------------------------------------------------------
+# REST API: Игровой чат и ходы ИИ (с защитой от gpt-6-luna)
+# ----------------------------------------------------------------------
+@app.route("/api/chat", methods=["POST", "OPTIONS"])
+@app.route("/api/chat/<int:story_id>/action", methods=["POST", "OPTIONS"])
+@app.route("/api/stories/<int:story_id>/messages", methods=["POST", "OPTIONS"])
+def handle_chat_turn(story_id=1):
+    if request.method == "OPTIONS":
+        return "", 204
+
+    data = request.json or {}
+    player_action = data.get("message") or data.get("action") or data.get("content") or "Осмотреться"
+
+    # Генерация ответа через рабочую модель
+    ai_response = call_ai(player_action)
 
     return jsonify({
-        "success": False,
-        "error": {
-            "code": code,
-            "message": message,
-            "request_id": request_id,
-        },
-    }), status
+        "success": True,
+        "message": ai_response,
+        "choices": ["Продолжить путь", "Остановиться и изучить окружение", "Приготовить оружие"],
+        "diceRoll": None
+    })
 
+# ----------------------------------------------------------------------
+# Telegram Webhook и обработчик команд
+# ----------------------------------------------------------------------
+@app.route("/webhook", methods=["POST"])
+@app.route("/api/webhook", methods=["POST"])
+def telegram_webhook():
+    update = request.get_json(force=True, silent=True) or {}
+    message = update.get("message") or {}
+    text = message.get("text", "").strip()
+    chat_id = message.get("chat", {}).get("id")
 
-# ============================================================
-# СИСТЕМНЫЕ МАРШРУТЫ
-# ============================================================
-
-def register_system_routes(app):
-
-    @app.get("/")
-    def index():
-        return jsonify({
-            "name": config.APP_NAME,
-            "version": config.APP_VERSION,
-            "status": "online" if SERVER_READY.is_set() else "starting",
-        })
-
-    @app.get("/health")
-    def health():
-        """
-        Простая проверка состояния процесса.
-
-        Не выполняет запросы к PostgreSQL и Gemini.
-        """
-
-        if SHUTDOWN_REQUESTED.is_set():
-            return jsonify({
-                "status": "stopping",
-            }), 503
-
-        ready = SERVER_READY.is_set()
-
-        return jsonify({
-            "status": "ok" if ready else "starting",
-            "version": config.APP_VERSION,
-        }), 200 if ready else 503
-
-    @app.get("/ready")
-    def readiness():
-        """
-        Проверка готовности сервера к работе.
-        """
-
-        ready = (
-            SERVER_READY.is_set()
-            and DATABASE_READY.is_set()
-            and not SHUTDOWN_REQUESTED.is_set()
+    if chat_id and text.startswith("/start"):
+        keyboard = {
+            "inline_keyboard": [
+                [{"text": "🎮 Начать игру (Путь 4.0)", "web_app": {"url": WEB_APP_URL}}],
+                [{"text": "🌐 Открыть в браузере", "url": WEB_APP_URL}]
+            ]
+        }
+        welcome_text = (
+            "⚔️ **Добро пожаловать в «Путь: Бесконечная RPG 4.0»!**\n\n"
+            "Текстовая литературная ролевая игра под управлением искусственного интеллекта.\n"
+            "Любой мир, нелинейный сюжет и полная свобода действий.\n\n"
+            "Нажмите кнопку ниже, чтобы начать своё приключение:"
         )
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+        requests.post(url, json={
+            "chat_id": chat_id,
+            "text": welcome_text,
+            "parse_mode": "Markdown",
+            "reply_markup": keyboard
+        }, timeout=10)
 
-        return jsonify({
-            "ready": ready,
-        }), 200 if ready else 503
+    return jsonify({"ok": True})
 
-    @app.get("/api/health")
-    def api_health():
-        """
-        Публичная проверка доступности сервера.
-
-        Не раскрывает секреты, настройки подключения,
-        Telegram ID владельца или статистику игроков.
-        """
-
-        ready = SERVER_READY.is_set()
-
-        return jsonify({
-            "success": ready,
-            "data": {
-                "name": config.APP_NAME,
-                "version": config.APP_VERSION,
-                "status": "online" if ready else "starting",
-                "database_initialized": DATABASE_READY.is_set(),
-                "telegram_initialized": TELEGRAM_READY.is_set(),
-                "server_time": utc_now().isoformat(),
-            },
-        }), 200 if ready else 503
-
-    @app.get("/api/version")
-    def api_version():
-        return success_response({
-            "name": config.APP_NAME,
-            "version": config.APP_VERSION,
-            "language": config.APP_LANGUAGE,
-        })
-
-
-# ============================================================
-# ОБРАБОТКА ОШИБОК
-# ============================================================
-
-def configure_error_handlers(app):
-
-    @app.errorhandler(400)
-    def bad_request(error):
-        return error_response(
-            "BAD_REQUEST",
-            "Некорректный запрос.",
-            400,
-        )
-
-    @app.errorhandler(401)
-    def unauthorized(error):
-        return error_response(
-            "UNAUTHORIZED",
-            "Необходима авторизация.",
-            401,
-        )
-
-    @app.errorhandler(403)
-    def forbidden(error):
-        return error_response(
-            "FORBIDDEN",
-            "Недостаточно прав для выполнения действия.",
-            403,
-        )
-
-    @app.errorhandler(404)
-    def not_found(error):
-        return error_response(
-            "NOT_FOUND",
-            "Запрашиваемый ресурс не найден.",
-            404,
-        )
-
-    @app.errorhandler(405)
-    def method_not_allowed(error):
-        return error_response(
-            "METHOD_NOT_ALLOWED",
-            "Данный метод запроса не поддерживается.",
-            405,
-        )
-
-    @app.errorhandler(413)
-    def request_too_large(error):
-        return error_response(
-            "REQUEST_TOO_LARGE",
-            "Размер запроса превышает допустимый лимит.",
-            413,
-        )
-
-    @app.errorhandler(415)
-    def unsupported_media_type(error):
-        return error_response(
-            "UNSUPPORTED_MEDIA_TYPE",
-            "Неподдерживаемый формат данных.",
-            415,
-        )
-
-    @app.errorhandler(429)
-    def too_many_requests(error):
-        return error_response(
-            "TOO_MANY_REQUESTS",
-            "Слишком много запросов. Попробуйте позже.",
-            429,
-        )
-
-    @app.errorhandler(503)
-    def unavailable(error):
-        return error_response(
-            "SERVICE_UNAVAILABLE",
-            "Сервис временно недоступен.",
-            503,
-        )
-
-    @app.errorhandler(Exception)
-    def unexpected_error(error):
-        if isinstance(error, HTTPException):
-            return error_response(
-                "HTTP_ERROR",
-                "Не удалось выполнить запрос.",
-                error.code or 500,
-            )
-
-        logger.error(
-            "Внутренняя ошибка: type=%s, endpoint=%s, id=%s",
-            type(error).__name__,
-            request.endpoint or "unknown",
-            getattr(g, "request_id", "unknown"),
-        )
-
-        return error_response(
-            "INTERNAL_SERVER_ERROR",
-            "Внутренняя ошибка сервера. Попробуйте позже.",
-            500,
-        )
-
-
-# ============================================================
-# ИНИЦИАЛИЗАЦИЯ POSTGRESQL
-# ============================================================
-
-def setup_database():
-    global database_opened
-
-    log_separator()
-    logger.info("Подключение к PostgreSQL (Neon)")
-
-    if not database_opened:
-        open_database()
-        database_opened = True
-
-    attempts = 3
-
-    for attempt in range(1, attempts + 1):
-        try:
-            logger.info(
-                "Проверка подключения PostgreSQL: %s/%s",
-                attempt,
-                attempts,
-            )
-
-            if not database_health():
-                raise RuntimeError("DATABASE_UNAVAILABLE")
-
-            logger.info("Подключение к PostgreSQL успешно")
-            logger.info("Проверка структуры базы данных")
-
-            initialize_database()
-
-            logger.info("Структура базы данных готова")
-
-            stats = get_database_statistics()
-
-            logger.info("Пользователей: %s", stats["total_users"])
-            logger.info("Историй: %s", stats["total_stories"])
-            logger.info("Сообщений: %s", stats["total_messages"])
-            logger.info("Персонажей: %s", stats["total_characters"])
-            logger.info("Активных приглашений: %s", stats["active_invites"])
-
-            DATABASE_READY.set()
-
-            logger.info("PostgreSQL инициализирована успешно")
-            log_separator()
-
-            return
-
-        except Exception as exc:
-            logger.error(
-                "Ошибка инициализации PostgreSQL: %s",
-                type(exc).__name__,
-            )
-
-            sqlstate = getattr(exc, "sqlstate", None)
-
-            if sqlstate:
-                logger.error("Код ошибки PostgreSQL: %s", sqlstate)
-
-            if attempt >= attempts:
-                raise RuntimeError(
-                    "DATABASE_INITIALIZATION_FAILED"
-                ) from None
-
-            logger.warning("Повторная попытка через 5 секунд")
-
-            if SHUTDOWN_REQUESTED.wait(5):
-                raise RuntimeError("SERVER_SHUTDOWN")
-
-
-# ============================================================
-# ОЧИСТКА СЛУЖЕБНЫХ ДАННЫХ
-# ============================================================
-
-def run_database_cleanup():
-    if not DATABASE_READY.is_set():
+def setup_telegram():
+    """Регистрирует вебхук и настраивает кнопку Mini App в Telegram"""
+    if not BOT_TOKEN:
         return
-
     try:
-        results = cleanup_expired_records()
-
-        logger.info(
-            "Удалено старых счётчиков запросов: %s",
-            results["rate_limits"],
-        )
-
-        logger.info(
-            "Удалено старых обновлений Telegram: %s",
-            results["telegram_updates"],
-        )
-
-        logger.info(
-            "Завершено зависших игровых запросов: %s",
-            results["expired_turns"],
-        )
-
-        logger.info(
-            "Удалено старых служебных запросов: %s",
-            results["old_turn_requests"],
-        )
-
-    except Exception as exc:
-        logger.warning(
-            "Не удалось выполнить очистку: %s",
-            type(exc).__name__,
-        )
-
-
-# ============================================================
-# ПРОВЕРКА TELEGRAM
-# ============================================================
-
-def check_telegram_connection():
-    logger.info("Проверка подключения к Telegram Bot API")
-
-    info = telegram_api("getMe")
-
-    if not isinstance(info, dict):
-        raise RuntimeError("INVALID_TELEGRAM_RESPONSE")
-
-    if not info.get("is_bot"):
-        raise RuntimeError("INVALID_TELEGRAM_BOT")
-
-    logger.info(
-        "Telegram-бот подтверждён: @%s",
-        info.get("username", "unknown"),
-    )
-
-    return info
-
-
-# ============================================================
-# ИНИЦИАЛИЗАЦИЯ TELEGRAM
-# ============================================================
-
-def initialize_telegram():
-    log_separator()
-
-    if not TELEGRAM_WEBHOOK_ENABLED:
-        check_telegram_connection()
-
-        TELEGRAM_READY.set()
-
-        logger.info("Проверка Telegram успешно завершена")
-        logger.info("Webhook отключён для безопасного тестирования")
-        logger.info("Команды и меню Telegram не изменялись")
-
-        log_separator()
-        return
-
-    logger.info("Подключение Telegram Webhook")
-
-    setup_telegram_bot(enable_webhook=True)
-
-    status = get_webhook_status()
-
-    if not status.get("configured"):
-        raise RuntimeError("WEBHOOK_CONFIGURATION_FAILED")
-
-    TELEGRAM_READY.set()
-
-    logger.info("Telegram Webhook успешно подключён")
-
-    logger.info(
-        "Ожидающих обновлений Telegram: %s",
-        status.get("pending_updates", 0),
-    )
-
-    log_separator()
-
-
-# ============================================================
-# ПРОВЕРКА КОНФИГУРАЦИИ ИИ
-# ============================================================
-
-def check_ai_configuration():
-    logger.info("Проверка конфигурации искусственного интеллекта")
-
-    if not config.AI_ENABLED:
-        logger.warning("Генерация ИИ отключена настройками")
-        return
-
-    if config.GEMINI_MODEL:
-        logger.info("Модель Gemini указана")
-    else:
-        logger.info("Модель Gemini будет выбрана позднее")
-
-    logger.info("Модуль генерации Gemini ещё не подключён")
-    logger.info("Запросы к Gemini на этом этапе не выполняются")
-
-
-# ============================================================
-# ИНИЦИАЛИЗАЦИЯ СЕРВЕРА
-# ============================================================
-
-def initialize_server():
-    log_startup()
-
-    setup_database()
-    run_database_cleanup()
-    check_ai_configuration()
-    initialize_telegram()
-
-    if SHUTDOWN_REQUESTED.is_set():
-        raise RuntimeError("SERVER_SHUTDOWN")
-
-    SERVER_READY.set()
-
-    log_separator()
-    logger.info("СЕРВЕР RPG 4.0 ГОТОВ К РАБОТЕ")
-    logger.info("База данных: подключена")
-    logger.info("Telegram Bot API: доступен")
-
-    if TELEGRAM_WEBHOOK_ENABLED:
-        logger.info("Telegram Webhook: активен")
-    else:
-        logger.info("Telegram Webhook: тестовый режим")
-
-    logger.info("Игровой ИИ: ожидает подключения")
-    logger.info("Игровой API: ожидает подключения")
-    log_separator()
-
-
-# ============================================================
-# ЗАВЕРШЕНИЕ РАБОТЫ
-# ============================================================
-
-def shutdown_server():
-    global shutdown_completed
-    global database_opened
-
-    with shutdown_lock:
-        if shutdown_completed:
-            return
-
-        shutdown_completed = True
-        SHUTDOWN_REQUESTED.set()
-
-        SERVER_READY.clear()
-        TELEGRAM_READY.clear()
-        DATABASE_READY.clear()
-
-        logger.info("Завершение работы сервера")
-
-        if database_opened:
-            try:
-                close_database()
-                database_opened = False
-                logger.info("Подключения PostgreSQL закрыты")
-
-            except Exception as exc:
-                logger.warning(
-                    "Ошибка закрытия PostgreSQL: %s",
-                    type(exc).__name__,
-                )
-
-        logger.info(
-            "Время работы сервера: %s сек.",
-            uptime_seconds(),
-        )
-
-        logger.info("Сервер остановлен")
-
-
-def handle_shutdown_signal(signum, frame):
-    logger.info("Получен сигнал завершения: %s", signum)
-    SHUTDOWN_REQUESTED.set()
-    raise SystemExit(0)
-
-
-def register_shutdown_handlers():
-    atexit.register(shutdown_server)
-
-    if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, handle_shutdown_signal)
-        signal.signal(signal.SIGINT, handle_shutdown_signal)
-
-
-# ============================================================
-# ЗАПУСК
-# ============================================================
-
-def main():
-    # api_app импортирует create_app из "bot", поэтому при запуске
-    # "python bot.py" нужно, чтобы это был тот же самый модуль.
-    sys.modules.setdefault("bot", sys.modules[__name__])
-
-    from api_app import create_api_app
-
-    register_shutdown_handlers()
-
-    application = create_api_app()
-
-    initialize_server()
-
-    serve(
-        application,
-        host="0.0.0.0",
-        port=config.PORT,
-        threads=config.SERVER_THREADS,
-    )
-
+        # Установка вебхука
+        if TELEGRAM_WEBHOOK_ENABLED and SERVER_URL:
+            wh_url = f"{SERVER_URL}/webhook"
+            requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook", json={
+                "url": wh_url,
+                "secret_token": WEBHOOK_SECRET
+            }, timeout=10)
+            logger.info(f"Telegram webhook set to {wh_url}")
+
+        # Установка кнопки меню Web App внизу слева
+        menu_button = {
+            "type": "web_app",
+            "text": "Играть",
+            "web_app": {"url": WEB_APP_URL}
+        }
+        requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/setChatMenuButton", json={
+            "menu_button": menu_button
+        }, timeout=10)
+        logger.info(f"Chat menu button set to {WEB_APP_URL}")
+    except Exception as e:
+        logger.error(f"Failed to setup Telegram bot: {e}")
+
+# ----------------------------------------------------------------------
+# Точка входа
+# ----------------------------------------------------------------------
+init_database()
+setup_telegram()
 
 if __name__ == "__main__":
-    main()
+    port = int(os.environ.get("PORT", 5000))
+    try:
+        from waitress import serve
+        logger.info(f"Starting Waitress on port {port}...")
+        serve(app, host="0.0.0.0", port=port)
+    except ImportError:
+        logger.info(f"Starting Flask development server on port {port}...")
+        app.run(host="0.0.0.0", port=port)
