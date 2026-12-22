@@ -1,228 +1,65 @@
-"use strict";
+/**
+ * Путь: Бесконечная RPG 4.0
+ * Конфигурация клиента, константы и справочники
+ */
 
 export const CONFIG = Object.freeze({
-    name: "Путь: Бесконечная RPG",
-    version: "4.0.0",
-    language: "ru",
-
+    appName: 'Путь: Бесконечная RPG 4.0',
+    version: '4.0.0',
+    apiBaseUrl: '/api',
+    requestTimeoutMs: 20000,
+    maxRetries: 2,
     previewMode: true,
 
-    apiOrigin: "https://rpg-bot-iq7g.onrender.com",
-
-    network: Object.freeze({
-        requestTimeout: 25000,
-        startupTimeout: 75000,
-        generationTimeout: 210000,
-        downloadTimeout: 60000,
-
-        readAttempts: 3,
-        retryDelay: 1500,
-        maximumRetryDelay: 6000,
-
-        requestStatusInterval: 3000,
-        requestStatusTimeout: 300000
-    }),
-
     limits: Object.freeze({
-        storyTitle: 100,
-        storyDescription: 5000,
-        actionLength: 2000,
-        adminActionLength: 5000,
-        inviteLength: 128,
-
-        historyPageSize: 30,
-        storiesPageSize: 30,
-
-        minimumFontSize: 12,
-        maximumFontSize: 32,
-        defaultFontSize: 16,
-
-        maximumToasts: 4,
-        toastDuration: 4000
+        titleMinLength: 3,
+        titleMaxLength: 100,
+        customPromptMaxLength: 800,
+        actionMaxLength: 500,
+        pageSize: 15,
+        maxMessageHistory: 50
     }),
-
-    defaults: Object.freeze({
-        theme: "midnight",
-        fontSize: 16,
-        animations: true,
-        hapticFeedback: true,
-        soundEnabled: false,
-        autoScroll: true,
-        showTimestamps: true,
-        responseLength: "medium"
-    }),
-
-    themes: Object.freeze([
-        "midnight",
-        "telegram",
-        "obsidian",
-        "royal",
-        "forest",
-        "ocean",
-        "crimson",
-        "light"
-    ]),
 
     genres: Object.freeze({
-        custom: "Свободный сюжет",
-        real_life: "Реальная жизнь",
-        historical: "Исторический",
-        alternative_history: "Альтернативная история",
-        fantasy: "Фэнтези",
-        science_fiction: "Научная фантастика",
-        cyberpunk: "Киберпанк",
-        survival: "Выживание",
-        post_apocalypse: "Постапокалипсис",
-        detective: "Детектив",
-        horror: "Ужасы",
-        romance: "Романтика",
-        adventure: "Приключения",
-        military: "Военный",
-        medieval: "Средневековье",
-        space: "Космос"
+        fantasy: { id: 'fantasy', title: 'Тёмное фэнтези', icon: 'sparkles', desc: 'Мечи, магия, древние проклятия и руины' },
+        scifi: { id: 'scifi', title: 'Научная фантастика', icon: 'zap', desc: 'Космос, кибернетика и неизвестные сигналы' },
+        postapoc: { id: 'postapoc', title: 'Постапокалипсис', icon: 'flame', desc: 'Пустоши, радиация, выживание любой ценой' },
+        cyberpunk: { id: 'cyberpunk', title: 'Киберпанк', icon: 'cpu', desc: 'Неон, корпорации, хакеры и трущобы' },
+        horror: { id: 'horror', title: 'Мистический хоррор', icon: 'skull', desc: 'Лавкрафтовский ужас, тени и безумие' },
+        detective: { id: 'detective', title: 'Нуар-детектив', icon: 'search', desc: 'Дождь, сигаретный дым, тайны и предательства' },
+        historical: { id: 'historical', title: 'Историческая драма', icon: 'landmark', desc: 'Эпоха открытий, дуэлей и дворцовых интриг' },
+        custom: { id: 'custom', title: 'Свой сеттинг', icon: 'pen-tool', desc: 'Собственный мир по вашему описанию' }
     }),
 
     difficulties: Object.freeze({
-        story: "Сюжетная",
-        easy: "Лёгкая",
-        normal: "Обычная",
-        hard: "Сложная",
-        realistic: "Реалистичная"
+        story: { id: 'story', title: 'Повествование', desc: 'Упор на сюжет и развитие персонажей, мягкие проверки' },
+        classic: { id: 'classic', title: 'Классика D20', desc: 'Сбалансированные броски кубика, честные последствия' },
+        hardcore: { id: 'hardcore', title: 'Хардкор', desc: 'Ошибки фатальны, враги безжалостны, ресурсы ограничены' }
     }),
 
-    folders: Object.freeze({
-        active: "Активные",
-        favorites: "Избранное",
-        archive: "Архив",
-        trash: "Корзина"
-    }),
+    themes: Object.freeze([
+        { id: 'midnight', name: 'Полночь (Основная)' },
+        { id: 'telegram', name: 'Telegram Dark' },
+        { id: 'obsidian', name: 'Обсидиан' },
+        { id: 'royal', name: 'Королевский пурпур' },
+        { id: 'forest', name: 'Изумрудный лес' },
+        { id: 'ocean', name: 'Глубокий океан' },
+        { id: 'crimson', name: 'Багровая луна' },
+        { id: 'light', name: 'Светлый пергамент' }
+    ]),
 
-    pages: Object.freeze({
-        home: "Главная",
-        create: "Новая история",
-        stories: "Мои истории",
-        chat: "Игровой чат",
-        achievements: "Достижения",
-        profile: "Профиль",
-        settings: "Настройки",
-        admin: "Администрирование"
-    }),
-
-    storage: Object.freeze({
-        appearance: "path_rpg_v4_appearance",
-        preferences: "path_rpg_v4_preferences"
-    })
+    fonts: Object.freeze([
+        { id: 'default', name: 'Системный (Inter / San Francisco)' },
+        { id: 'literary', name: 'Литературный с засечками (Lora / Merriweather)' },
+        { id: 'mono', name: 'Моноширинный терминал (JetBrains Mono)' }
+    ])
 });
 
 export function isPreviewMode() {
-    return CONFIG.previewMode === true;
+    return Boolean(CONFIG.previewMode);
 }
 
-export function getApiOrigin() {
-    const url = new URL(CONFIG.apiOrigin);
-
-    if (
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        url.pathname !== "/"
-    ) {
-        throw new Error("Некорректный адрес игрового сервера.");
-    }
-
-    return url.origin;
-}
-
-export function isValidTheme(theme) {
-    return CONFIG.themes.includes(theme);
-}
-
-export function normalizeFontSize(value) {
-    const number = Number(value);
-
-    if (!Number.isFinite(number)) {
-        return CONFIG.defaults.fontSize;
-    }
-
-    return Math.min(
-        CONFIG.limits.maximumFontSize,
-        Math.max(
-            CONFIG.limits.minimumFontSize,
-            Math.round(number)
-        )
-    );
-}
-
-export function getGenreTitle(genre) {
-    if (Object.prototype.hasOwnProperty.call(CONFIG.genres, genre)) {
-        return CONFIG.genres[genre];
-    }
-
-    return CONFIG.genres.custom;
-}
-
-export function getDifficultyTitle(difficulty) {
-    if (
-        Object.prototype.hasOwnProperty.call(
-            CONFIG.difficulties,
-            difficulty
-        )
-    ) {
-        return CONFIG.difficulties[difficulty];
-    }
-
-    return CONFIG.difficulties.normal;
-}
-
-export function getFolderTitle(folder) {
-    if (Object.prototype.hasOwnProperty.call(CONFIG.folders, folder)) {
-        return CONFIG.folders[folder];
-    }
-
-    return CONFIG.folders.active;
-}
-
-export function createRequestId() {
-    if (globalThis.crypto?.randomUUID) {
-        return globalThis.crypto.randomUUID();
-    }
-
-    if (!globalThis.crypto?.getRandomValues) {
-        throw new Error("Безопасная генерация идентификатора недоступна.");
-    }
-
-    const bytes = new Uint8Array(16);
-
-    globalThis.crypto.getRandomValues(bytes);
-
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-
-    const hex = Array.from(
-        bytes,
-        byte => byte.toString(16).padStart(2, "0")
-    ).join("");
-
-    return [
-        hex.slice(0, 8),
-        hex.slice(8, 12),
-        hex.slice(12, 16),
-        hex.slice(16, 20),
-        hex.slice(20)
-    ].join("-");
-}
-
-export function getDefaultSettings() {
-    return {
-        theme: CONFIG.defaults.theme,
-        font_size: CONFIG.defaults.fontSize,
-        animations: CONFIG.defaults.animations,
-        haptic_feedback: CONFIG.defaults.hapticFeedback,
-        sound_enabled: CONFIG.defaults.soundEnabled,
-        auto_scroll: CONFIG.defaults.autoScroll,
-        show_timestamps: CONFIG.defaults.showTimestamps,
-        response_length: CONFIG.defaults.responseLength
-    };
+export function getApiUrl(endpoint = '') {
+    const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    return `${CONFIG.apiBaseUrl}${cleanEndpoint}`;
 }
