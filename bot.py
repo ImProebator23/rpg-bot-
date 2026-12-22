@@ -120,7 +120,7 @@ def log_startup():
 # ============================================================
 
 def create_app():
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder='web', static_url_path='')
 
     app.config.update(
         DEBUG=False,
