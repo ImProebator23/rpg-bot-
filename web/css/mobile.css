@@ -899,3 +899,67 @@
         outline: 2px solid Highlight;
     }
 }
+
+/* Шапка на узком экране: имя не переносится по буквам. */
+
+@media (max-width: 860px) {
+    .mobile-brand {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+    #page-heading {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .topbar-actions {
+        flex-shrink: 0;
+    }
+
+    #header-name {
+        display: none;
+    }
+
+    /* Чат занимает ровно высоту экрана: поле ввода всегда над меню. */
+
+    html[data-page="chat"] .main-content {
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        height: calc(
+            var(--tg-viewport-height, 100dvh)
+            - var(--bottom-nav-height)
+            - var(--safe-bottom)
+            - var(--content-safe-bottom)
+        );
+        min-height: 0;
+        padding-bottom: 0;
+        overflow: hidden;
+    }
+
+    html[data-page="chat"] .topbar {
+        box-sizing: border-box;
+        flex-shrink: 0;
+        width: 100%;
+        min-width: 0;
+    }
+
+    html[data-page="chat"] .page-container {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        width: 100%;
+        min-height: 0;
+        padding-bottom: 6px;
+    }
+
+    html[data-page="chat"] .chat-page {
+        flex: 1;
+        height: auto;
+        min-height: 0;
+    }
+}
