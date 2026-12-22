@@ -1,224 +1,226 @@
 /**
  * Путь: Бесконечная RPG 4.0
- * Адаптивные стили для мобильных и планшетных устройств.
+ * Главный модуль SPA приложения (роутинг, переключение страниц, инициализация).
  */
 
-:root {
-    --safe-area-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
-    --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
-    --safe-area-left: max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px));
-    --safe-area-right: max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px));
-    --content-safe-top: var(--tg-content-safe-area-inset-top, 0px);
-    --content-safe-bottom: var(--tg-content-safe-area-inset-bottom, 0px);
-    --tg-viewport-height: 100vh;
-    --tg-viewport-stable-height: 100vh;
-    --bottom-nav-height: 64px;
+import { CONFIG } from './config.js';
+import { tg } from './telegram.js';
+import { auth } from './auth.js';
+import { initializeStoryCreation } from './story-creation.js';
+import { initializeStories } from './stories.js';
+
+class AppController {
+    constructor() {
+        this.currentPage = 'home';
+        this.toasts = [];
+        this.routes = [
+            'home',
+            'create',
+            'stories',
+            'chat',
+            'profile',
+            'achievements',
+            'settings',
+            'admin'
+        ];
+    }
+
+    /**
+     * Инициализация веб-приложения.
+     */
+    async init() {
+        try {
+            this.setupNavigation();
+            this.setupTheme();
+            this.setupGlobalEvents();
+
+            // Проверяем авторизацию
+            const isAuth = await auth.init();
+            this.updateAccountStatusUI(isAuth);
+
+            // Инициализация модулей создания и списков историй
+            initializeStoryCreation();
+            initializeStories();
+
+            // Обработка начального роута из хеша
+            const initialHash = window.location.hash.replace('#', '') || 'home';
+            this.navigate(initialHash, false);
+
+            console.log('RPG 4.0 Web Client successfully initialized.');
+        } catch (error) {
+            console.error('App init error:', error);
+            this.showToast('Ошибка инициализации приложения', 'error');
+        }
+    }
+
+    /**
+     * Переход на указанную страницу.
+     */
+    navigate(pageId, updateHash = true) {
+        if (!this.routes.includes(pageId)) {
+            pageId = 'home';
+        }
+
+        // Защита админки
+        if (pageId === 'admin' && !auth.isAdmin()) {
+            this.showToast('Доступ к панели администратора запрещён', 'error');
+            pageId = 'home';
+        }
+
+        this.currentPage = pageId;
+
+        // Переключение контейнеров
+        document.querySelectorAll('.page-view').forEach((page) => {
+            page.classList.remove('active');
+        });
+
+        const activePage = document.getElementById(`page-${pageId}`);
+        if (activePage) {
+            activePage.classList.add('active');
+        }
+
+        // Обновление ссылок меню (десктоп и мобильное)
+        document.querySelectorAll('[data-page]').forEach((link) => {
+            const target = link.getAttribute('data-page');
+            link.classList.toggle('active', target === pageId);
+        });
+
+        // Заголовок в Topbar
+        const titles = {
+            home: 'Главная',
+            create: 'Новая история',
+            stories: 'Мои истории',
+            chat: 'Хроники',
+            profile: 'Профиль игрока',
+            achievements: 'Достижения',
+            settings: 'Настройки',
+            admin: 'Управление системой'
+        };
+        const topbarTitle = document.getElementById('topbar-title');
+        if (topbarTitle) {
+            topbarTitle.textContent = titles[pageId] || 'Путь: RPG 4.0';
+        }
+
+        if (updateHash) {
+            window.location.hash = pageId;
+        }
+
+        // Обновление Telegram BackButton
+        if (pageId === 'home') {
+            tg.hideBackButton();
+        } else {
+            tg.showBackButton(() => this.navigate('home'));
+        }
+
+        // Оповещение модулей
+        window.dispatchEvent(new CustomEvent('page-changed', { detail: { page: pageId } }));
+    }
+
+    /**
+     * Настройка навигации по ссылкам data-page.
+     */
+    setupNavigation() {
+        document.addEventListener('click', (e) => {
+            const pageLink = e.target.closest('[data-page]');
+            if (pageLink) {
+                e.preventDefault();
+                const pageId = pageLink.getAttribute('data-page');
+                this.navigate(pageId);
+            }
+        });
+
+        window.addEventListener('hashchange', () => {
+            const hash = window.location.hash.replace('#', '') || 'home';
+            if (hash !== this.currentPage) {
+                this.navigate(hash, false);
+            }
+        });
+    }
+
+    /**
+     * Установка сохраненной темы.
+     */
+    setupTheme() {
+        const savedTheme = localStorage.getItem('rpg_theme') || CONFIG.defaultTheme;
+        this.setTheme(savedTheme);
+    }
+
+    setTheme(themeId) {
+        document.documentElement.setAttribute('data-theme', themeId);
+        localStorage.setItem('rpg_theme', themeId);
+
+        // Обновление Telegram Header Color
+        if (themeId === 'light') {
+            tg.setHeaderColor('#ffffff');
+            tg.setBackgroundColor('#f8f9fa');
+        } else {
+            tg.setHeaderColor('#0b0e14');
+            tg.setBackgroundColor('#0b0e14');
+        }
+    }
+
+    /**
+     * Обновление статуса аккаунта в шапке/сайдбаре.
+     */
+    updateAccountStatusUI(isAuth) {
+        const user = auth.getUser();
+        const profileLink = document.getElementById('nav-profile');
+        const adminLinks = document.querySelectorAll('.nav-admin-only');
+
+        if (profileLink && user) {
+            const nameEl = profileLink.querySelector('.nav-label');
+            if (nameEl) nameEl.textContent = user.username || user.first_name || 'Профиль';
+        }
+
+        // Отображение админ-панели
+        const isAdmin = auth.isAdmin();
+        adminLinks.forEach((el) => {
+            el.style.display = isAdmin ? 'flex' : 'none';
+        });
+    }
+
+    /**
+     * Система всплывающих уведомлений (Toast).
+     */
+    showToast(message, type = 'info', duration = 3500) {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+
+        const toast = document.createElement('div');
+        toast.className = `toast toast-${type}`;
+        toast.setAttribute('role', 'alert');
+        toast.textContent = message;
+
+        container.appendChild(toast);
+
+        // Вибрация в Telegram
+        if (type === 'error') {
+            tg.hapticNotification('error');
+        } else if (type === 'success') {
+            tg.hapticNotification('success');
+        }
+
+        setTimeout(() => {
+            toast.classList.add('fade-out');
+            setTimeout(() => toast.remove(), 300);
+        }, duration);
+    }
+
+    setupGlobalEvents() {
+        // Поддержка системного изменения цветовой темы
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+            if (!localStorage.getItem('rpg_theme')) {
+                this.setTheme(e.matches ? 'midnight' : 'light');
+            }
+        });
+    }
 }
 
-/* ПЛАНШЕТЫ И ТЕЛЕФОНЫ (860px) */
-@media (max-width: 860px) {
-    .sidebar {
-        display: none !important;
-    }
+export const app = new AppController();
 
-    .main-content {
-        margin-left: 0 !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        min-width: 0 !important;
-    }
-
-    .mobile-brand {
-        display: inline-flex !important;
-        align-items: center;
-        gap: 8px;
-        font-weight: 700;
-        font-size: 1.15rem;
-        color: var(--text);
-        text-decoration: none;
-    }
-
-    .topbar {
-        padding: 0 16px;
-        height: 64px;
-    }
-
-    .page-container {
-        padding: 16px 14px calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 20px);
-        width: 100%;
-        max-width: 100%;
-        min-width: 0;
-    }
-
-    .hero {
-        min-height: 260px;
-    }
-
-    .hero-content {
-        padding: 24px 18px;
-    }
-
-    .hero-content h2 {
-        font-size: 1.6rem;
-    }
-
-    .stats-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .story-list {
-        grid-template-columns: 1fr;
-    }
-
-    .bottom-nav {
-        display: grid !important;
-        grid-template-columns: repeat(5, 1fr);
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        height: calc(var(--bottom-nav-height) + var(--safe-area-bottom));
-        background-color: var(--sidebar);
-        border-top: 1px solid var(--border);
-        z-index: 50;
-        padding-bottom: var(--safe-area-bottom);
-    }
-
-    .bottom-nav-item {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 3px;
-        color: var(--muted);
-        text-decoration: none;
-        font-size: 0.72rem;
-        font-weight: 600;
-        padding: 6px 0;
-        transition: color var(--transition);
-    }
-
-    .bottom-nav-item.active {
-        color: var(--accent-light);
-    }
-
-    .bottom-nav-item .icon {
-        width: 22px;
-        height: 22px;
-    }
-
-    .bottom-create .icon {
-        width: 26px;
-        height: 26px;
-        color: var(--accent-light);
-    }
-
-    .toast-container {
-        bottom: calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 12px);
-        right: 14px;
-        left: 14px;
-        max-width: 100%;
-    }
-}
-
-/* СМАРТФОНЫ (600px) */
-@media (max-width: 600px) {
-    .form-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .genre-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .hero-actions {
-        flex-direction: column;
-        width: 100%;
-    }
-
-    .hero-actions .button {
-        width: 100%;
-    }
-
-    .theme-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .profile-card {
-        flex-direction: column;
-        text-align: center;
-    }
-
-    .profile-avatar {
-        margin: 0 auto;
-    }
-}
-
-/* КОМПАКТНЫЕ СМАРТФОНЫ (380px) */
-@media (max-width: 380px) {
-    :root {
-        --game-font-size: 15px;
-    }
-
-    .page-container {
-        padding: 12px 10px calc(var(--bottom-nav-height) + var(--safe-area-bottom) + 16px);
-    }
-
-    .panel {
-        padding: 16px 12px;
-    }
-
-    .stats-grid {
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-    }
-
-    .stat-card {
-        padding: 12px 6px;
-    }
-
-    .stat-card strong {
-        font-size: 1.2rem;
-    }
-
-    .genre-grid {
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-    }
-
-    .genre-card {
-        padding: 12px 10px;
-    }
-
-    .hero-content {
-        padding: 18px 12px;
-    }
-
-    .hero-content h2 {
-        font-size: 1.35rem;
-    }
-}
-
-/* МИНИМАЛЬНЫЙ РАЗМЕР (320px) */
-@media (max-width: 320px) {
-    .genre-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .topbar {
-        padding: 0 10px;
-    }
-
-    .topbar h1 {
-        font-size: 1.1rem;
-    }
-}
-
-/* ПОДДЕРЖКА УМЕНЬШЕНИЯ АНИМАЦИЙ */
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-    }
+// Старт приложения при готовности DOM
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => app.init());
+} else {
+    app.init();
 }
