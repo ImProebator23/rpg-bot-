@@ -3,6 +3,7 @@
 import argparse
 import atexit
 import logging
+import os
 import signal
 import sys
 import threading
@@ -11,7 +12,7 @@ import uuid
 
 from datetime import datetime, timezone
 
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, request, send_from_directory
 from flask_cors import CORS
 from waitress import serve
 from werkzeug.exceptions import HTTPException
@@ -58,6 +59,20 @@ logging.getLogger("psycopg.pool").setLevel(logging.WARNING)
 # ============================================================
 
 START_TIME = time.monotonic()
+
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+# Игровые страницы: свои файлы и скрипт Telegram. Разрешено открытие
+# внутри Telegram Web, где Mini App работает во фрейме.
+WEB_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' https://telegram.org; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https:; "
+    "connect-src 'self' https://rpg-bot-iq7g.onrender.com; "
+    "object-src 'none'; base-uri 'none'; form-action 'self'; "
+    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+)
 
 DATABASE_READY = threading.Event()
 TELEGRAM_READY = threading.Event()
@@ -269,6 +284,12 @@ def configure_request_handlers(app):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
 
+        if g.get("web_page") and response.status_code < 400:
+            response.headers["Content-Security-Policy"] = (
+                WEB_CONTENT_SECURITY_POLICY
+            )
+            response.headers.pop("X-Frame-Options", None)
+
         started = getattr(g, "request_started", None)
 
         if started is not None:
@@ -315,8 +336,24 @@ def error_response(code, message, status=400):
 
 def register_system_routes(app):
 
+    def web_file(folder, name):
+        g.web_page = True
+        return send_from_directory(os.path.join(WEB_DIR, folder), name)
+
+    @app.get("/css/<path:name>")
+    def web_css(name):
+        return web_file("css", name)
+
+    @app.get("/js/<path:name>")
+    def web_js(name):
+        return web_file("js", name)
+
     @app.get("/")
     def index():
+        # Браузер и Telegram получают игру, служебные проверки — статус.
+        if "text/html" in request.headers.get("Accept", ""):
+            return web_file("", "index.html")
+
         return jsonify({
             "name": config.APP_NAME,
             "version": config.APP_VERSION,
