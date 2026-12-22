@@ -54,7 +54,8 @@ export class ApiClient {
                     method,
                     headers,
                     body: options.body ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
-                    signal: controller.signal
+                    signal: controller.signal,
+                    cache: "no-store"
                 });
 
                 clearTimeout(timeoutId);
@@ -120,7 +121,7 @@ export class ApiClient {
     }
 
     /**
-     * Предотвращает дублирование параллельных одинаковых действий (например, множественные клики)
+     * Предотвращает дублирование параллельных одинаковых действий
      */
     async runExclusive(lockKey, action) {
         if (this.exclusiveLocks.has(lockKey)) {
