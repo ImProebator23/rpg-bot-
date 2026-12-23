@@ -272,7 +272,7 @@ def build_memory_context(
         "story": {
             "title": limit_text(story.get("title"), 100),
             "description": limit_text(
-                story.get("description"), 1500
+                story.get("description"), 5000
             ),
             "genre": limit_text(story.get("genre"), 80),
             "difficulty": limit_text(story.get("difficulty"), 50),

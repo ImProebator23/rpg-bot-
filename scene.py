@@ -202,8 +202,9 @@ class GameScene(BaseModel):
             if len(text) < 30:
                 raise ValueError("Абзац слишком короткий.")
 
-            if "\n" in text or "\r" in text:
-                raise ValueError("Один элемент должен быть одним абзацем.")
+            # Переносы строк разрешены: в режиме сводки раздел
+            # состоит из нескольких строк.
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
 
             paragraphs.append(text)
 
