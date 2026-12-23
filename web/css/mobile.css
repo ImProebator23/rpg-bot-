@@ -963,3 +963,70 @@
         min-height: 0;
     }
 }
+
+/* Чтение в чате: весь экран отдан истории. */
+
+@media (max-width: 860px) {
+    /* Назад ведут кнопка Telegram и значок книги в шапке истории. */
+    html[data-page="chat"] .topbar,
+    html[data-page="chat"] .bottom-nav {
+        display: none;
+    }
+
+    html[data-page="chat"] .main-content {
+        height: calc(
+            var(--tg-viewport-height, 100dvh)
+            - var(--safe-bottom)
+            - var(--content-safe-bottom)
+        );
+        padding-top: calc(var(--safe-top) + var(--content-safe-top));
+    }
+
+    html[data-page="chat"] .page-container {
+        padding: 6px 8px;
+    }
+
+    html[data-page="chat"] .chat-header {
+        padding: 6px 10px;
+    }
+
+    html[data-page="chat"] .chat-header h2 {
+        font-size: 17px;
+    }
+
+    html[data-page="chat"] .chat-header .icon-button {
+        width: 36px;
+        height: 36px;
+    }
+
+    html[data-page="chat"] .game-information {
+        gap: 0 10px;
+        font-size: 11px;
+        line-height: 1.4;
+    }
+
+    html[data-page="chat"] .chat-messages {
+        padding: 8px 0;
+        line-height: 1.6;
+    }
+
+    html[data-page="chat"] .chat-composer {
+        padding: 6px;
+    }
+
+    html[data-page="chat"] .chat-choices {
+        max-height: 42vh;
+    }
+
+    html[data-page="chat"] .chat-choices:not(:empty) {
+        margin-bottom: 6px;
+    }
+
+    /* Кнопка «вниз» лежит поверх текста и не отнимает строку. */
+    html[data-page="chat"] .chat-scroll-down {
+        position: relative;
+        z-index: 2;
+        align-self: flex-end;
+        margin: -50px 6px 6px 0;
+    }
+}

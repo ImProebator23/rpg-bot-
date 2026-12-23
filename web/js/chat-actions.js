@@ -20,6 +20,9 @@ function rollD20() {
     return (buffer[0] % 20) + 1;
 }
 
+// Варианты свёрнуты, чтобы текст истории занимал почти весь экран.
+let choicesOpen = false;
+
 function resizeInput() {
     const input = byId("chat-input");
     if (!input) return;
@@ -57,12 +60,31 @@ function updateControls() {
     if (choices) {
         choices.replaceChildren();
 
-        if (ready && game.can_choose) {
+        if (ready && game.can_choose && game.choices.length) {
+            const toggle = el(
+                "button",
+                "button button-secondary chat-choices-toggle",
+                choicesOpen
+                    ? "Скрыть варианты ▾"
+                    : `Варианты действий (${game.choices.length}) ▴`
+            );
+            toggle.type = "button";
+            toggle.setAttribute("aria-expanded", String(choicesOpen));
+            toggle.addEventListener("click", () => {
+                choicesOpen = !choicesOpen;
+                haptic("selection");
+                updateControls();
+            });
+            choices.append(toggle);
+        }
+
+        if (ready && game.can_choose && choicesOpen) {
             game.choices.forEach((text, index) => {
                 const option = el("button", "button button-secondary", `${index + 1}. ${text}`);
                 option.type = "button";
                 option.addEventListener("click", () => {
                     haptic("selection");
+                    choicesOpen = false;
                     sendChoice(index + 1);
                 });
                 choices.append(option);
