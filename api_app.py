@@ -1,5 +1,7 @@
 from bot import create_app
 
+from api_images import register_image_routes
+
 from api_core import get_api_core_info
 
 from api_account import (
@@ -149,6 +151,7 @@ def register_game_api(app):
 def create_api_app():
     app = create_app()
     register_game_api(app)
+    register_image_routes(app)
     return app
 
 

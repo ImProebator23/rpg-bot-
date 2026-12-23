@@ -68,6 +68,56 @@ async function toggleBookmark(message, control) {
     }
 }
 
+// Картинки живут, пока открыта игра: в базе они не хранятся.
+const illustrations = new Map();
+const drawing = new Set();
+
+function addIllustration(node, meta, message) {
+    const key = `${chat.storyId}:${message.id}`;
+    const source = illustrations.get(key);
+
+    if (source) {
+        const image = el("img", "chat-illustration");
+        image.src = source;
+        image.alt = "Иллюстрация к сцене";
+        node.insertBefore(image, meta);
+        return;
+    }
+
+    const button = el(
+        "button",
+        "text-link",
+        drawing.has(key) ? "Рисую…" : "🖼 Нарисовать"
+    );
+    button.type = "button";
+    button.disabled = drawing.has(key);
+    button.addEventListener("click", async () => {
+        const storyId = chat.storyId;
+        drawing.add(key);
+        button.disabled = true;
+        button.textContent = "Рисую…";
+
+        try {
+            const data = await api.post(
+                `/api/stories/${encodeURIComponent(storyId)}/illustration`,
+                { message_id: message.id },
+                { timeout: 90000 }
+            );
+            illustrations.set(key, data.image);
+        } catch (error) {
+            showToast(error.message, "error");
+        } finally {
+            drawing.delete(key);
+        }
+
+        // Обновляем только это сообщение, не сбивая прокрутку.
+        if (node.isConnected && chat.storyId === storyId) {
+            node.replaceWith(renderMessage(message));
+        }
+    });
+    meta.insertBefore(button, meta.lastElementChild);
+}
+
 function renderMessage(message) {
     const fromPlayer = message.role === "user";
     const node = el(
@@ -98,6 +148,7 @@ function renderMessage(message) {
         mark.addEventListener("click", () => toggleBookmark(message, mark));
         meta.append(mark);
         node.append(meta);
+        addIllustration(node, meta, message);
     }
 
     return node;

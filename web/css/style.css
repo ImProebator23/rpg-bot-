@@ -1569,3 +1569,11 @@ html[data-page="chat"] .toast-container {
         );
     }
 }
+
+.chat-illustration {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-top: 10px;
+    border-radius: var(--radius-md);
+}
