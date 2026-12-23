@@ -19,6 +19,16 @@ logger = logging.getLogger(__name__)
 
 PROVIDER = "google"
 
+# Запасные модели: у каждой свой бесплатный лимит.
+FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+
+# Ошибки, при которых имеет смысл перейти к следующей модели.
+SWITCH_MODEL_CODES = {
+    "AI_LIMIT_REACHED",
+    "AI_MODEL_UNAVAILABLE",
+    "AI_TEMPORARY_ERROR",
+}
+
 _active = threading.BoundedSemaphore(
     config.AI_MAX_CONCURRENT_REQUESTS
 )
@@ -383,45 +393,64 @@ def generate_scene(
 
         max_attempts = min(config.AI_MAX_RETRIES + 1, 3)
 
-        for attempt in range(1, max_attempts + 1):
-            try:
-                response = request_generation(
-                    model=model,
-                    system_prompt=system_prompt,
-                    game_prompt=game_prompt,
-                )
+        models = [model]
 
-                scene = extract_scene(response)
-                input_tokens, output_tokens = extract_usage(response)
+        if model.startswith("gemini-"):
+            models += [name for name in FALLBACK_MODELS if name != model]
 
-                return GenerationResult(
-                    scene=scene,
-                    provider=PROVIDER,
-                    model=model,
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    duration_ms=int(
-                        (time.monotonic() - started) * 1000
-                    ),
-                    attempts=attempt,
-                )
+        for current in models:
+            for attempt in range(1, max_attempts + 1):
+                try:
+                    response = request_generation(
+                        model=current,
+                        system_prompt=system_prompt,
+                        game_prompt=game_prompt,
+                    )
 
-            except AIError as exc:
-                if not exc.retryable or attempt >= max_attempts:
-                    raise
+                    scene = extract_scene(response)
+                    input_tokens, output_tokens = extract_usage(response)
 
-                delay = min(
-                    config.AI_RETRY_DELAY_SECONDS * (2 ** (attempt - 1)),
-                    15,
-                )
+                    return GenerationResult(
+                        scene=scene,
+                        provider=PROVIDER,
+                        model=current,
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        duration_ms=int(
+                            (time.monotonic() - started) * 1000
+                        ),
+                        attempts=attempt,
+                    )
 
-                logger.warning(
-                    "Retrying AI generation: attempt=%s code=%s",
-                    attempt + 1,
-                    exc.code,
-                )
+                except AIError as exc:
+                    if exc.retryable and attempt < max_attempts:
+                        delay = min(
+                            config.AI_RETRY_DELAY_SECONDS
+                            * (2 ** (attempt - 1)),
+                            15,
+                        )
 
-                time.sleep(delay)
+                        logger.warning(
+                            "Retrying AI generation: attempt=%s code=%s",
+                            attempt + 1,
+                            exc.code,
+                        )
+
+                        time.sleep(delay)
+                        continue
+
+                    if (
+                        exc.code not in SWITCH_MODEL_CODES
+                        or current == models[-1]
+                    ):
+                        raise
+
+                    logger.warning(
+                        "Switching AI model: %s failed with %s",
+                        current,
+                        exc.code,
+                    )
+                    break
 
         raise AIError(
             "AI_GENERATION_FAILED",
