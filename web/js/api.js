@@ -199,10 +199,11 @@ function serverError(response, payload) {
 
     const serverMessage = payload?.error?.message;
 
+    // Ошибки ИИ сервер объясняет сам, в том числе при статусах 5xx.
     if (
-        !message &&
+        (!message || code.startsWith("AI_")) &&
         status >= 400 &&
-        status < 500 &&
+        (status < 500 || code.startsWith("AI_")) &&
         typeof serverMessage === "string" &&
         serverMessage.length > 0 &&
         serverMessage.length <= 400 &&
@@ -213,6 +214,11 @@ function serverError(response, payload) {
 
     if (!message) {
         message = "Не удалось выполнить запрос.";
+    }
+
+    // Код помогает понять причину по одному снимку экрана.
+    if (code.startsWith("AI_") || status >= 500) {
+        message = `${message} [${code}]`;
     }
 
     return new APIError(

@@ -135,6 +135,12 @@ function renderMessages({ keepPosition = false, pending = "" } = {}) {
         nodes.push(wait);
     }
 
+    if (!chat.busy && chat.turnError?.storyId === chat.storyId) {
+        const failed = el("p", "chat-note", `Ход не отправлен: ${chat.turnError.message}`);
+        failed.setAttribute("role", "alert");
+        nodes.push(failed);
+    }
+
     list.replaceChildren(...nodes);
 
     if (keepPosition) {
@@ -256,6 +262,7 @@ async function runTurn(endpoint, fields, pendingText) {
     let done = false;
 
     chat.busy = true;
+    chat.turnError = null;
     renderMessages({ pending: pendingText });
     emit();
 
@@ -294,7 +301,11 @@ async function runTurn(endpoint, fields, pendingText) {
             }
         }
 
-        if (!done) showToast(error.message, "error");
+        if (!done) {
+            // Остаётся в чате, пока игрок не отправит следующий ход.
+            chat.turnError = { storyId, message: error.message };
+            showToast(error.message, "error");
+        }
     }
 
     try {

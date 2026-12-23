@@ -237,6 +237,14 @@ def request_generation(
     system_prompt: str,
     game_prompt: str,
 ):
+    options = {}
+
+    # Gemini 3 по умолчанию долго рассуждает перед ответом.
+    if model.startswith("gemini-3"):
+        options["thinking_config"] = types.ThinkingConfig(
+            thinking_level="low",
+        )
+
     try:
         return get_client().models.generate_content(
             model=model,
@@ -250,11 +258,18 @@ def request_generation(
                 response_mime_type="application/json",
                 response_schema=get_scene_schema(),
                 candidate_count=1,
+                **options,
             ),
         )
     except errors.APIError as exc:
         error = translate_api_error(int(exc.code or 0))
-        logger.warning("Gemini API error: %s", error.code)
+        logger.warning(
+            "Gemini API error: %s model=%s http=%s detail=%s",
+            error.code,
+            model,
+            exc.code,
+            str(getattr(exc, "message", ""))[:500],
+        )
         raise error from None
     except (httpx.TimeoutException, TimeoutError):
         raise AIError(
