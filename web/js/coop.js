@@ -8,6 +8,7 @@ import { api } from "./api.js";
 import { CONFIG } from "./config.js";
 import { getChatState, reloadChat } from "./chat.js";
 import { showToast } from "./app.js";
+import { openWar } from "./war.js";
 import { byId, el } from "./ui.js";
 
 const POLL_MS = 6000;
@@ -90,7 +91,17 @@ function send(path, body) {
         { timeout: CONFIG.network.generationTimeout });
 }
 
+function openStrategy(storyId) {
+    dialog?.close();
+    return openWar(storyId);
+}
+
 function showRoom(data) {
+    if (data.strategy) {
+        openStrategy(data.story_id).catch((error) => showToast(error.message, "error"));
+        return;
+    }
+
     const state = el("div", "coop-state");
     const input = el("textarea", "coop-input");
     input.rows = 2;
@@ -108,6 +119,12 @@ function showRoom(data) {
     if (data.is_owner) {
         actions.append(button("Разрешить ход сейчас", () => call(async () => {
             update(await send("resolve", { revision: room.revision }));
+        })));
+    }
+
+    if (data.is_owner) {
+        actions.append(button("🌍 Стратегия стран", () => call(async () => {
+            await openStrategy(data.story_id);
         })));
     }
 
@@ -135,7 +152,10 @@ function showRoom(data) {
 
         try {
             const fresh = await api.get(`/api/coop/${encodeURIComponent(room.story_id)}`);
-            if (room && !busy) update(fresh);
+            if (room && !busy) {
+                if (fresh.strategy) await openStrategy(fresh.story_id);
+                else update(fresh);
+            }
         } catch {
             stopPolling();
         }

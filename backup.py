@@ -18,7 +18,9 @@ TABLES = (
     "rpg_users", "rpg_user_settings", "rpg_stories", "rpg_messages",
     "rpg_characters", "rpg_relationships", "rpg_inventory", "rpg_quests",
     "rpg_memories", "rpg_events", "rpg_savepoints", "rpg_achievements",
-    "rpg_sheets", "rpg_referrals", "rpg_purchases",
+    "rpg_sheets", "rpg_referrals", "rpg_purchases", "rpg_rooms",
+    "rpg_room_members", "rpg_wars", "rpg_war_players", "rpg_war_turns",
+    "rpg_war_dispatches",
 )
 
 MAX_FILE_BYTES = 45 * 1024 * 1024

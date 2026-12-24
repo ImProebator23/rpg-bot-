@@ -1118,3 +1118,13 @@
 .sheet-meter { height: 8px; border-radius: 99px; background: var(--input); overflow: hidden; }
 .sheet-meter > i { display: block; height: 100%; background: var(--accent); }
 .sheet-meter.health > i { background: #ef5f6b; }
+
+/* Стратегия стран */
+.war-dialog[open] { width: min(96vw, 560px); max-height: 92vh; }
+.war-state, .war-forms { display: flex; flex-direction: column; gap: 10px; }
+.war-block { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; }
+.war-block > summary { cursor: pointer; font-weight: 700; }
+.war-block > :not(summary) { margin-top: 8px; }
+.war-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.war-field .coop-input { margin: 0; }
+.war-stats { font-size: 13px; color: var(--muted); line-height: 1.6; }

@@ -5,6 +5,7 @@ from flask import Blueprint
 import coop
 import game
 import progress
+import strategy
 import telegram_bot
 from api_core import (
     APIError,
@@ -41,6 +42,7 @@ def body(*fields):
 
 def view(user_id, story_id):
     data = coop.room_view(user_id, story_id)
+    data["strategy"] = strategy.has_war(data["story_id"])
     name = bot_username()
     data["link"] = (
         f"https://t.me/{name}?start=coop_{data['code']}" if name else None
@@ -82,6 +84,14 @@ def room_route(story_id):
     return view(request_user(), require_uuid(story_id))
 
 
+def require_party_mode(story_id):
+    # В стратегии общий ход раскрыл бы приказы через историю владельца.
+    if strategy.has_war(story_id):
+        raise APIError(
+            "STRATEGY_MODE", "В этой комнате идёт стратегия стран.", 409
+        )
+
+
 def resolve(user_id, story_id, revision, forced):
     owner, story, request_id, action = coop.combined_turn(
         user_id, story_id, revision, forced=forced
@@ -96,6 +106,7 @@ def resolve(user_id, story_id, revision, forced):
 def action_route(story_id):
     user_id = request_user()
     identifier = require_uuid(story_id)
+    require_party_mode(identifier)
     data = body("action", "revision")
     revision = validate_revision(data["revision"])
     action = progress.strip_fake_check(
@@ -113,6 +124,7 @@ def action_route(story_id):
 def resolve_route(story_id):
     user_id = request_user()
     identifier = require_uuid(story_id)
+    require_party_mode(identifier)
     revision = validate_revision(body("revision")["revision"])
     resolve(user_id, identifier, revision, forced=True)
 
