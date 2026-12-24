@@ -8,6 +8,7 @@ from google import genai
 from google.genai import errors, types
 
 import config
+import openrouter
 from prompts import build_game_prompt, build_system_prompt
 from scene import GameScene, SceneError
 from world_scene import (
@@ -314,6 +315,37 @@ def extract_usage(response) -> tuple[int, int]:
     return max(0, input_tokens), max(0, output_tokens)
 
 
+def generate_backup(system_prompt, game_prompt, started):
+    """Последняя попытка через OpenRouter. None, если не получилось."""
+
+    result = openrouter.request_scene(
+        system_prompt + "\n\n" + WORLD_INSTRUCTIONS,
+        game_prompt,
+        get_scene_schema(),
+    )
+
+    if result is None:
+        return None
+
+    text, input_tokens, output_tokens = result
+
+    try:
+        scene = parse_scene(text)
+    except SceneError:
+        logger.warning("OpenRouter returned an invalid scene")
+        return None
+
+    return GenerationResult(
+        scene=scene,
+        provider="openrouter",
+        model=openrouter.model_name()[:100],
+        input_tokens=max(0, input_tokens),
+        output_tokens=max(0, output_tokens),
+        duration_ms=int((time.monotonic() - started) * 1000),
+        attempts=1,
+    )
+
+
 def generate_scene(
     action: str,
     context: dict,
@@ -439,10 +471,18 @@ def generate_scene(
                         time.sleep(delay)
                         continue
 
-                    if (
-                        exc.code not in SWITCH_MODEL_CODES
-                        or current == models[-1]
-                    ):
+                    if exc.code not in SWITCH_MODEL_CODES:
+                        raise
+
+                    if current == models[-1]:
+                        if openrouter.configured():
+                            backup_result = generate_backup(
+                                system_prompt, game_prompt, started
+                            )
+
+                            if backup_result is not None:
+                                return backup_result
+
                         raise
 
                     logger.warning(

@@ -8,6 +8,9 @@ on:
       - "progress.py"
       - "api_progress.py"
       - "progress_test.py"
+      - "openrouter.py"
+      - "backup.py"
+      - "services_test.py"
       - "inventory.py"
       - "stories.py"
       - "database.py"
@@ -83,3 +86,8 @@ jobs:
       - name: Run progress integration tests
         run: |
           python progress_test.py
+
+      - name: Run backup gateway and database copy tests
+        run: |
+          python services_test.py
+          python -c "import database, backup; database.open_database(); database.initialize_database(); assert backup.claim_day('2026-01-01'); assert not backup.claim_day('2026-01-01'); assert len(backup.build_backup()) > 20; database.close_database()"

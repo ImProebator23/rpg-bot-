@@ -833,6 +833,10 @@ def main():
 
     initialize_server()
 
+    from backup import start_backup_thread
+
+    start_backup_thread(SHUTDOWN_REQUESTED)
+
     serve(
         application,
         host="0.0.0.0",
