@@ -12,6 +12,7 @@ import auth
 import config
 import coop
 import progress
+import shop
 from database import db, get_database_statistics
 
 
@@ -955,6 +956,20 @@ def dispatch(user, command, args):
     if command == "id":
         return send_message(uid, f"🆔 Твой Telegram ID:\n\n{uid}")
 
+    if command == "refund":
+        auth.require_admin(uid)
+        return refund_payment(uid, args)
+
+    # Помощь по оплате доступна всем, даже заблокированным.
+    if command == "paysupport":
+        return send_message(
+            uid,
+            "💫 Оплата звёздами\n\n"
+            "Если покупка не появилась или нужен возврат, напиши владельцу "
+            f"бота и укажи свой ID: {uid}.\n"
+            "Возврат делается в те же Telegram Stars.",
+        )
+
     auth.require_not_blocked(user)
 
     if command == "start":
@@ -1160,6 +1175,84 @@ def process_update(update):
 
 
 # ============================================================
+# Платежи Telegram Stars
+# ============================================================
+
+def refund_payment(uid, args):
+    payment = shop.find_payment(args[0]) if len(args) == 1 else None
+
+    if not payment:
+        return send_message(uid, "Формат: /refund ID_платежа")
+
+    telegram_api(
+        "refundStarPayment",
+        {
+            "user_id": payment["user_id"],
+            "telegram_payment_charge_id": args[0],
+        },
+    )
+    shop.remove_payment(args[0])
+
+    return send_message(uid, f"✅ Возвращено {payment['stars']} ⭐")
+
+
+def answer_pre_checkout(query):
+    sender = query.get("from") or {}
+    uid = sender.get("id")
+
+    try:
+        error = shop.check_payment(
+            uid,
+            query.get("invoice_payload"),
+            query.get("currency"),
+            query.get("total_amount"),
+        )
+    except Exception as exc:
+        logger.error("Проверка платежа: %s", type(exc).__name__)
+        error = "Сервис временно недоступен. Попробуй позже."
+
+    payload = {"pre_checkout_query_id": query.get("id"), "ok": error is None}
+
+    if error:
+        payload["error_message"] = error
+
+    telegram_api("answerPreCheckoutQuery", payload)
+
+
+def accept_payment(message):
+    """True, если покупка записана или это не наш платёж."""
+
+    payment = message["successful_payment"]
+    uid = (message.get("from") or {}).get("id")
+
+    try:
+        recorded = shop.record_payment(
+            uid,
+            payment.get("invoice_payload"),
+            payment.get("telegram_payment_charge_id"),
+            payment.get("total_amount"),
+        )
+    except Exception as exc:
+        logger.error("Платёж не записан: %s", type(exc).__name__)
+        return False
+
+    if recorded:
+        try:
+            send_message(uid, "✅ Оплата получена. Покупка доступна в магазине.")
+            send_message(
+                config.ADMIN_ID,
+                f"💫 Покупка: {payment.get('total_amount')} ⭐, игрок {uid}\n"
+                f"Возврат: /refund {payment.get('telegram_payment_charge_id')}",
+            )
+        except TelegramError:
+            logger.warning("Не удалось отправить подтверждение оплаты")
+    else:
+        logger.error("Неизвестный платёж от %s", uid)
+
+    return True
+
+
+# ============================================================
 # Защита от повторных обновлений
 # ============================================================
 
@@ -1260,8 +1353,29 @@ def telegram_webhook():
     if type(update_id) is not int or not 0 <= update_id <= auth.MAX_TELEGRAM_ID:
         return jsonify({"ok": False}), 400
 
+    query = update.get("pre_checkout_query")
+
+    if isinstance(query, dict):
+        try:
+            answer_pre_checkout(query)
+        except TelegramError:
+            logger.warning("Не удалось ответить на проверку платежа")
+
+        return jsonify({"ok": True}), 200
+
     if "message" not in update and "callback_query" not in update:
         return jsonify({"ok": True}), 200
+
+    message = update.get("message")
+
+    # Оплаченную покупку Telegram должен повторить, пока она не записана.
+    if isinstance(message, dict) and isinstance(
+        message.get("successful_payment"), dict
+    ):
+        if accept_payment(message):
+            return jsonify({"ok": True}), 200
+
+        return jsonify({"ok": False}), 503
 
     try:
         state = claim_update(update_id)
@@ -1369,7 +1483,11 @@ def register_webhook():
         {
             "url": config.WEBHOOK_URL,
             "secret_token": config.WEBHOOK_SECRET,
-            "allowed_updates": ["message", "callback_query"],
+            "allowed_updates": [
+                "message",
+                "callback_query",
+                "pre_checkout_query",
+            ],
             "max_connections": 4,
             "drop_pending_updates": False,
         },

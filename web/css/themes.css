@@ -347,3 +347,40 @@
     --preview-bg: #f4f5fa;
     --preview-accent: #6846d8;
 }
+
+/* Платные темы: перекрывают выбранную обычную. */
+:root[data-premium="theme_gold"][data-theme] {
+    --bg: #141006;
+    --sidebar: #1b1508;
+    --surface: #241c0b;
+    --surface-raised: #30260f;
+    --surface-hover: #3f3214;
+    --input: #100c04;
+    --text: #fff6dc;
+    --muted: #cfbd8b;
+    --placeholder: #a8986c;
+    --accent: #f0c14b;
+    --accent-light: #ffdc80;
+    --accent-soft: rgba(240, 193, 75, .14);
+    --accent-border: rgba(240, 193, 75, .3);
+    --accent-shadow: rgba(240, 193, 75, .2);
+    --on-accent: #231a02;
+}
+
+:root[data-premium="theme_blood"][data-theme] {
+    --bg: #14060a;
+    --sidebar: #1b080e;
+    --surface: #260b13;
+    --surface-raised: #330f1a;
+    --surface-hover: #431423;
+    --input: #100408;
+    --text: #ffe9ec;
+    --muted: #d3a0aa;
+    --placeholder: #a97c85;
+    --accent: #ff5c74;
+    --accent-light: #ff8a9c;
+    --accent-soft: rgba(255, 92, 116, .14);
+    --accent-border: rgba(255, 92, 116, .3);
+    --accent-shadow: rgba(255, 92, 116, .2);
+    --on-accent: #26040a;
+}
