@@ -1,9 +1,11 @@
 """Иллюстрации к сценам: Cloudflare Workers AI (FLUX.1 schnell)."""
 
+import base64
 import logging
 import os
 import threading
 import time
+from urllib.parse import quote
 
 import requests
 from google.genai import types
@@ -152,19 +154,54 @@ def _draw(prompt):
     return f"data:image/jpeg;base64,{image}"
 
 
-def illustrate(user_id, story_id, message_id):
-    if not ACCOUNT_ID or not API_TOKEN:
+def _draw_without_key(prompt):
+    # Бесплатно и без ключа, но медленнее: один запрос в 45 секунд.
+    try:
+        response = requests.get(
+            "https://image.pollinations.ai/prompt/"
+            + quote(prompt[:600], safe=""),
+            params={"width": 768, "height": 768, "safe": "true"},
+            timeout=75,
+        )
+    except requests.RequestException as error:
+        logger.warning("Keyless image failed: %s", type(error).__name__)
         raise ImageError(
-            "AI_IMAGE_NOT_CONFIGURED",
-            "Картинки ещё не подключены: нужны ключи Cloudflare.",
+            "AI_IMAGE_FAILED", "Сервис картинок не ответил."
+        ) from None
+
+    if response.status_code in (402, 429):
+        raise ImageError(
+            "AI_IMAGE_BUSY",
+            "Бесплатный художник занят. Повторите через минуту.",
+            429,
         )
 
+    kind = response.headers.get("content-type", "").split(";")[0]
+
+    if (
+        response.status_code != 200
+        or kind not in ("image/jpeg", "image/png", "image/webp")
+        or len(response.content) > 3_000_000
+    ):
+        logger.warning("Keyless image error: http=%s", response.status_code)
+        raise ImageError("AI_IMAGE_FAILED", "Картинка не получилась.")
+
+    encoded = base64.b64encode(response.content).decode("ascii")
+    return f"data:{kind};base64,{encoded}"
+
+
+def illustrate(user_id, story_id, message_id):
     # Сначала проверяем доступ к сцене, потом тратим лимит.
     scene = _scene_text(user_id, story_id, message_id)
     _reserve(user_id)
 
     try:
-        return _draw(_describe(scene))
+        prompt = _describe(scene)
+
+        if ACCOUNT_ID and API_TOKEN:
+            return _draw(prompt)
+
+        return _draw_without_key(prompt)
     finally:
         with _lock:
             _busy.discard(user_id)

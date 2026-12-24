@@ -43,6 +43,7 @@ import { initializeProfile } from "./profile.js";
 import { initializeAchievements } from "./achievements.js";
 import { initializeSettings } from "./settings.js";
 import { initializeAdmin } from "./admin.js";
+import { initializeExtras } from "./extras.js";
 
 const root = document.documentElement;
 
@@ -1063,6 +1064,7 @@ async function startApplication() {
     initializeProfile();
     initializeAchievements();
     initializeSettings();
+    initializeExtras();
     initializeAdmin();
 
     onAuthChange(auth => {

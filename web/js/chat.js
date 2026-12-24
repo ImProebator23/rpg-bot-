@@ -11,6 +11,7 @@ import { canPlay, refreshUsage } from "./auth.js";
 import { showToast } from "./app.js";
 import { getPendingStoryAction } from "./story-creation.js";
 import { byId, el } from "./ui.js";
+import { autoImageEnabled, speechButton } from "./extras.js";
 
 const chat = {
     storyId: null,
@@ -27,7 +28,11 @@ export function getChatState() {
 }
 
 function emit() {
-    document.dispatchEvent(new CustomEvent("rpg:chat-state"));
+    document.dispatchEvent(
+        new CustomEvent("rpg:chat-state", {
+            detail: { genre: chat.game?.genre }
+        })
+    );
 }
 
 const storyPath = (storyId) => `/api/stories/${storyId}`;
@@ -89,6 +94,7 @@ function addIllustration(node, meta, message) {
         "text-link",
         drawing.has(key) ? "Рисую…" : "🖼 Нарисовать"
     );
+    button.dataset.draw = "true";
     button.type = "button";
     button.disabled = drawing.has(key);
     button.addEventListener("click", async () => {
@@ -149,6 +155,7 @@ function renderMessage(message) {
         meta.append(mark);
         node.append(meta);
         addIllustration(node, meta, message);
+        meta.insertBefore(speechButton(message.content), meta.lastElementChild);
     }
 
     return node;
@@ -359,6 +366,7 @@ async function runTurn(endpoint, fields, pendingText) {
         }
     }
 
+
     try {
         if (isCurrent(storyId)) await fetchChat(storyId);
         await refreshUsage();
@@ -374,6 +382,11 @@ async function runTurn(endpoint, fields, pendingText) {
         } else if (chat.storyId) {
             reloadChat();
         }
+    }
+
+    if (done && isCurrent(storyId) && autoImageEnabled()) {
+        const buttons = document.querySelectorAll("#chat-messages [data-draw]");
+        buttons[buttons.length - 1]?.click();
     }
 
     return done;

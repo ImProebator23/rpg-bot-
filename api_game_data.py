@@ -505,6 +505,7 @@ def get_game_state(user_id, story_id):
         return {
             "story_id": str(story["id"]),
             "title": story["title"],
+            "genre": story.get("genre"),
             "started": started,
             "archived": archived,
             "processing": busy,

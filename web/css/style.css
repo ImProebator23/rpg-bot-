@@ -1577,3 +1577,14 @@ html[data-page="chat"] .toast-container {
     margin-top: 10px;
     border-radius: var(--radius-md);
 }
+
+/* Шрифт истории. */
+html[data-font="serif"] .message,
+html[data-font="serif"] .reading-preview {
+    font-family: Georgia, "Times New Roman", serif;
+}
+
+html[data-font="mono"] .message,
+html[data-font="mono"] .reading-preview {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
