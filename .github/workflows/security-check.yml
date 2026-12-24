@@ -1,0 +1,35 @@
+name: RPG 4.0 — Security Check
+
+on:
+  push:
+    branches:
+      - rpg-v4
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    name: Syntax and Vulnerability Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check Python syntax
+        run: python -m compileall -q -x "web-artifacts" .
+
+      - name: Install scanners
+        run: pip install pip-audit bandit
+
+      - name: Known vulnerabilities in dependencies
+        run: pip-audit -r requirements.txt
+
+      - name: Dangerous code patterns (high severity)
+        run: bandit -r . -x "./*_test.py" --severity-level high

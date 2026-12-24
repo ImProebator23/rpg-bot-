@@ -19,6 +19,7 @@ google-genai>=1.51,<2
 
 # HTTP requests
 requests>=2.32,<3
+httpx>=0.28,<1
 
 # Data validation
 pydantic>=2.10,<3
