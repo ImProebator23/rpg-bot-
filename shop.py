@@ -4,7 +4,6 @@ import os
 import threading
 import uuid
 
-import config
 import progress
 from database import db
 from stories import StoryError
@@ -45,7 +44,9 @@ def ensure_schema():
 
 def stars_enabled():
     # Настоящие платежи включает только владелец переменной в Render.
-    return config.env_bool("STARS_ENABLED", False)
+    value = os.getenv("STARS_ENABLED", "").strip().lower()
+
+    return value in {"1", "true", "yes", "on"}
 
 
 def price(item):
