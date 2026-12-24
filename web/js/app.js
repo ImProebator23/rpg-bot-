@@ -44,6 +44,7 @@ import { initializeAchievements } from "./achievements.js";
 import { initializeSettings } from "./settings.js";
 import { initializeAdmin } from "./admin.js";
 import { initializeExtras } from "./extras.js";
+import { initializeSheet } from "./sheet.js";
 
 const root = document.documentElement;
 
@@ -1065,6 +1066,7 @@ async function startApplication() {
     initializeAchievements();
     initializeSettings();
     initializeExtras();
+    initializeSheet();
     initializeAdmin();
 
     onAuthChange(auth => {

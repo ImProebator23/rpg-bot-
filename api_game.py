@@ -1,8 +1,11 @@
+import logging
+
 from flask import Blueprint
 
 import config
 import game
 import gemini
+import progress
 import usage
 
 from api_core import (
@@ -29,6 +32,8 @@ from api_game_data import (
 
 
 GAME_API_VERSION = 1
+
+logger = logging.getLogger(__name__)
 
 
 game_api = Blueprint(
@@ -82,6 +87,52 @@ def read_game_body(fields):
         required_fields=fields,
         maximum_bytes=config.MAX_REQUEST_SIZE,
     )
+
+
+def read_turn_body(fields):
+    """Как read_game_body, но допускает необязательную проверку D20."""
+
+    return read_json_body(
+        allowed_fields=fields | {"check"},
+        required_fields=fields,
+        maximum_bytes=config.MAX_REQUEST_SIZE,
+    )
+
+
+def run_turn(user_id, story_id, data, request_id, action, revision):
+    stat = data.get("check")
+
+    if stat is None:
+        return execute_game_operation(
+            game.continue_game,
+            user_id,
+            story_id,
+            request_id,
+            action,
+            revision,
+        )
+
+    if not isinstance(stat, str):
+        raise APIError("INVALID_STAT", "Неизвестная характеристика.", 400)
+
+    check = progress.prepare_check(user_id, story_id, stat, revision)
+
+    response = execute_game_operation(
+        game.continue_game,
+        user_id,
+        story_id,
+        request_id,
+        action + check["text"],
+        revision,
+    )
+
+    try:
+        progress.apply_check(check, revision)
+    except Exception as error:
+        # Ход уже сохранён: ошибка листа персонажа не должна его скрыть.
+        logger.error("Не удалось списать ресурсы: %s", type(error).__name__)
+
+    return response
 
 
 def execute_game_operation(operation, user_id, *args):
@@ -194,7 +245,7 @@ def continue_story_game(story_id):
             403,
         )
 
-    data = read_game_body({
+    data = read_turn_body({
         "request_id",
         "action",
         "expected_revision",
@@ -213,12 +264,12 @@ def continue_story_game(story_id):
         data["action"],
     )
 
-    return execute_game_operation(
-        game.continue_game,
+    return run_turn(
         user_id,
         identifier,
+        data,
         request_id,
-        action,
+        progress.strip_fake_check(action),
         revision,
     )
 
@@ -230,7 +281,7 @@ def choose_story_action(story_id):
         story_id
     )
 
-    data = read_game_body({
+    data = read_turn_body({
         "request_id",
         "choice",
         "expected_revision",
@@ -260,10 +311,10 @@ def choose_story_action(story_id):
         action,
     )
 
-    return execute_game_operation(
-        game.continue_game,
+    return run_turn(
         user_id,
         identifier,
+        data,
         request_id,
         action,
         revision,

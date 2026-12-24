@@ -10,6 +10,7 @@ from flask import jsonify, request
 
 import auth
 import config
+import progress
 from database import db, get_database_statistics
 
 
@@ -958,6 +959,12 @@ def dispatch(user, command, args):
     if command == "start":
         if len(args) == 1 and args[0].upper().startswith("PATH-"):
             return activate_invite(user, args)
+
+        if len(args) == 1:
+            try:
+                progress.record_referral(uid, progress.parse_referrer(args[0]))
+            except Exception as exc:
+                logger.warning("Реферал не засчитан: %s", type(exc).__name__)
 
         return show_main_menu(user)
 

@@ -341,6 +341,8 @@ async function runTurn(endpoint, fields, pendingText) {
             showToast("Ход не завершён. Попробуйте ещё раз.", "warning");
         }
 
+        if (done) pendingCheck = null;
+
         if (result?.scene && isCurrent(storyId)) {
             chat.extras = result.scene;
         }
@@ -392,6 +394,20 @@ async function runTurn(endpoint, fields, pendingText) {
     return done;
 }
 
+let pendingCheck = null;
+
+export function setCheck(stat) {
+    pendingCheck = stat || null;
+}
+
+export function getCheck() {
+    return pendingCheck;
+}
+
+function withCheck(fields) {
+    return pendingCheck ? { ...fields, check: pendingCheck } : fields;
+}
+
 export function sendAction(text) {
     const action = String(text || "").trim();
     if (!action || !chat.game) return Promise.resolve(false);
@@ -402,7 +418,7 @@ export function sendAction(text) {
 
     return runTurn(
         "action",
-        { action, expected_revision: chat.game.revision },
+        withCheck({ action, expected_revision: chat.game.revision }),
         action
     );
 }
@@ -410,7 +426,7 @@ export function sendAction(text) {
 export function sendChoice(number) {
     return runTurn(
         "choice",
-        { choice: number, expected_revision: chat.game?.revision },
+        withCheck({ choice: number, expected_revision: chat.game?.revision }),
         chat.game?.choices?.[number - 1] || ""
     );
 }

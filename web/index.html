@@ -504,8 +504,13 @@
                             <svg class="icon"><use href="#i-refresh"/></svg>
                         </button>
 
+                        <button type="button" id="chat-sheet"
+                                class="icon-button" aria-label="Персонаж и инвентарь" title="Персонаж" disabled>
+                            <span aria-hidden="true">🎒</span>
+                        </button>
+
                         <button type="button" id="chat-dice"
-                                class="icon-button" aria-label="Бросить кубик D20" title="Бросок D20" disabled>
+                                class="icon-button" aria-label="Проверка D20" title="Проверка D20" aria-pressed="false" disabled>
                             <span aria-hidden="true">🎲</span>
                         </button>
 
@@ -550,6 +555,15 @@
                         <strong id="stat-generations">—</strong>
                         <span>Генераций сегодня</span>
                     </div>
+                </div>
+
+                <div class="panel referral-card" id="referral-card" hidden>
+                    <h3>Пригласить друзей</h3>
+                    <p id="referral-stats"></p>
+                    <p class="referral-link" id="referral-link"></p>
+                    <button type="button" class="button button-secondary" id="referral-copy">
+                        Скопировать ссылку
+                    </button>
                 </div>
 
                 <div class="panel menu-panel">

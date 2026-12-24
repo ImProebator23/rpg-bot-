@@ -4,20 +4,29 @@
  * Ввод действий, варианты выбора, перегенерация и бросок D20.
  */
 
-import { getChatState, sendAction, sendChoice, regenerate } from "./chat.js";
+import {
+    getChatState, sendAction, sendChoice, regenerate, setCheck, getCheck
+} from "./chat.js";
+import { showToast } from "./app.js";
 import { haptic } from "./telegram.js";
 import { byId, el } from "./ui.js";
 
-function rollD20() {
-    // Отбрасываем хвост диапазона, чтобы все грани выпадали равновероятно.
-    const buffer = new Uint32Array(1);
-    const limit = Math.floor(0x100000000 / 20) * 20;
+// Бросок делает сервер: здесь только выбор характеристики для проверки.
+const CHECKS = [
+    [null, "🎲", ""],
+    ["strength", "🎲 Сила", "силы"],
+    ["agility", "🎲 Ловк.", "ловкости"],
+    ["intellect", "🎲 Инт.", "интеллекта"]
+];
 
-    do {
-        crypto.getRandomValues(buffer);
-    } while (buffer[0] >= limit);
+function showCheck() {
+    const dice = byId("chat-dice");
+    if (!dice) return;
 
-    return (buffer[0] % 20) + 1;
+    const [stat, label] = CHECKS.find(([key]) => key === getCheck()) || CHECKS[0];
+    dice.textContent = label;
+    dice.classList.toggle("is-active", Boolean(stat));
+    dice.setAttribute("aria-pressed", String(Boolean(stat)));
 }
 
 // Варианты свёрнуты, чтобы текст истории занимал почти весь экран.
@@ -51,6 +60,7 @@ function updateControls() {
 
     const dice = byId("chat-dice");
     if (dice) dice.disabled = !canType;
+    showCheck();
 
     const again = byId("chat-regenerate");
     if (again) again.disabled = !ready || !game.can_regenerate;
@@ -135,14 +145,16 @@ export function initializeChatActions() {
     byId("chat-regenerate")?.addEventListener("click", () => regenerate());
 
     byId("chat-dice")?.addEventListener("click", () => {
-        const value = rollD20();
-        const prefix = `[Бросок D20: ${value}] `;
-        const rest = input.value.replace(/^\[Бросок D20: \d+\]\s*/, "");
+        const index = CHECKS.findIndex(([key]) => key === getCheck());
+        const [stat, , name] = CHECKS[(index + 1) % CHECKS.length];
 
-        input.value = (prefix + rest).slice(0, input.maxLength);
+        setCheck(stat);
+        showCheck();
         haptic("medium");
-        input.dispatchEvent(new Event("input"));
-        input.focus();
+        showToast(
+            stat ? `Следующее действие пройдёт проверку ${name} (D20)` : "Без проверки",
+            "info"
+        );
     });
 
     document.addEventListener("rpg:chat-state", updateControls);
