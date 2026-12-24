@@ -142,6 +142,16 @@ function showRoom(data) {
     }, POLL_MS);
 }
 
+// Принимает и сам код, и всю ссылку-приглашение целиком.
+function extractCode(value) {
+    const text = value.trim();
+    const linked = /coop[_=]([A-Za-z0-9_-]{8,32})/.exec(text);
+
+    if (linked) return linked[1];
+
+    return /^[A-Za-z0-9_-]{8,32}$/.test(text) ? text : "";
+}
+
 function join(code) {
     return call(async () => {
         showRoom(await api.post("/api/coop/join", { code }));
@@ -151,14 +161,19 @@ function join(code) {
 async function showList() {
     const list = el("div", "coop-list");
     const input = el("input", "coop-input");
-    input.placeholder = "Код приглашения";
-    input.maxLength = 32;
+    input.placeholder = "Ссылка или код друга";
+    input.maxLength = 300;
 
     show(
         el("h2", "", "Совместные игры"),
         list,
         input,
-        button("Присоединиться", () => input.value.trim() && join(input.value.trim()))
+        button("Присоединиться", () => {
+            const code = extractCode(input.value);
+
+            if (code) join(code);
+            else showToast("Вставь ссылку-приглашение или код целиком", "warning");
+        })
     );
 
     try {
