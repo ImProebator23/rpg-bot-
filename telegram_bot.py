@@ -32,6 +32,7 @@ PLAYER_COMMANDS = {
     "notifications": "🔔 Уведомления",
     "status": "🌐 Состояние сервера",
     "id": "🆔 Мой Telegram ID",
+    "invite": "👥 Пригласить друга",
     "help": "📖 Помощь",
 }
 
@@ -247,20 +248,21 @@ def show_main_menu(user):
         "🌌 ПУТЬ: БЕСКОНЕЧНАЯ RPG\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         f"Добро пожаловать, {name}!\n\n"
-        "Твоя жизнь. Твой мир. Твой выбор.\n\n"
-        "⚔️ Отправляйся в приключения.\n"
-        "🏙 Проживи другую жизнь.\n"
-        "❤️ Создавай отношения.\n"
-        "🌍 Исследуй неизведанные миры.\n\n"
-        "Каждое решение меняет твою судьбу.\n\n"
-        f"✨ Версия {config.APP_VERSION}"
+        "Здесь ты пишешь, что делает герой, а ИИ-мастер отвечает, "
+        "что из этого вышло.\n\n"
+        "🎲 Проверки кубика d20\n"
+        "🎒 Характеристики и инвентарь\n"
+        "🖼 Иллюстрации к сценам\n"
+        "👥 Игра вдвоём и втроём\n\n"
+        "Нажми «Начать игру» 👇"
     )
 
     keyboard = [
         [game_button()],
         [button("👤 Профиль", "profile"), button("📚 Истории", "stories")],
         [button("📊 Статистика", "stats"), button("⚙️ Настройки", "settings")],
-        [button("🌐 Сервер", "status"), button("📖 Помощь", "help")],
+        [button("👥 Пригласить друга", "invite"), button("📖 Помощь", "help")],
+        [button("🌐 Сервер", "status")],
     ]
 
     if admin:
@@ -470,22 +472,47 @@ def show_status(user):
     return send_message(uid, text, back_keyboard())
 
 
+def show_invite_friend(user):
+    auth.require_access(user)
+
+    uid = user["telegram_id"]
+    data = progress.referral_summary(uid)
+    name = telegram_api("getMe").get("username")
+
+    return send_message(
+        uid,
+        "👥 ПРИГЛАСИ ДРУГА\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"Твоя ссылка:\nhttps://t.me/{name}?start={data['code']}\n\n"
+        f"Друзей: {data['invited']}, их друзей: "
+        f"{data['invited_indirect']}\n"
+        f"Баллов: {data['points']} (тратятся в магазине)\n\n"
+        "Чтобы играть, другу всё равно нужен код приглашения от владельца.",
+        back_keyboard(),
+    )
+
+
 def show_help(user):
     uid = user["telegram_id"]
 
     text = (
-        "📖 ПОМОЩЬ\n"
+        "📖 КАК ИГРАТЬ\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "/start — Главное меню\n"
-        "/play — Начать игру\n"
-        "/profile — Профиль\n"
-        "/stories — Мои истории\n"
-        "/stats — Статистика\n"
-        "/activate — Активировать приглашение\n"
-        "/settings — Настройки\n"
-        "/notifications — Уведомления\n"
-        "/status — Состояние сервера\n"
-        "/id — Telegram ID\n\n"
+        "1. Открой игру и создай историю: кто герой, где он и что "
+        "происходит.\n"
+        "2. Пиши действия своими словами или выбирай из вариантов.\n"
+        "3. 🎲 Кубик: выбери характеристику, и следующее действие "
+        "пройдёт проверку.\n"
+        "4. 🎒 Герой: здоровье, энергия, предметы и зелья.\n"
+        "5. 👥 В шапке истории позови друзей в совместную игру.\n\n"
+        "КОМАНДЫ\n"
+        "/play — начать игру\n"
+        "/stories — мои истории\n"
+        "/profile — профиль и /stats — статистика\n"
+        "/invite — пригласить друга\n"
+        "/activate — ввести код приглашения\n"
+        "/settings — настройки и уведомления\n"
+        "/paysupport — вопросы об оплате\n\n"
         "🔐 Не передавай другим людям данные своего аккаунта."
     )
 
@@ -1032,6 +1059,9 @@ def dispatch(user, command, args):
 
         return show_settings(user)
 
+    if command == "invite":
+        return show_invite_friend(user)
+
     if command == "help":
         return show_help(user)
 
@@ -1081,6 +1111,13 @@ def dispatch(user, command, args):
 
     if command in ("maintenance", "registration"):
         return manage_server_setting(user, command, args)
+
+    if command == "unknown" and auth.has_access(user):
+        return send_message(
+            uid,
+            "✍️ Действия героя пишутся внутри игры, а не в этот чат.",
+            [[game_button()], *back_keyboard()],
+        )
 
     return send_message(
         uid,
@@ -1464,6 +1501,24 @@ def configure_bot_commands():
         logger.warning("Не удалось установить персональные команды владельца")
 
 
+def configure_bot_description():
+    """Текст в профиле бота и на пустом экране перед кнопкой «Старт»."""
+
+    telegram_api(
+        "setMyDescription",
+        {
+            "description": (
+                "Бесконечная текстовая RPG с ИИ-мастером: любой жанр и "
+                "эпоха, кубик d20, инвентарь, картинки и игра с друзьями."
+            ),
+        },
+    )
+    telegram_api(
+        "setMyShortDescription",
+        {"short_description": "Твоя история с ИИ-мастером. Любой мир."},
+    )
+
+
 def configure_menu_button():
     telegram_api(
         "setChatMenuButton",
@@ -1525,6 +1580,11 @@ def setup_telegram_bot(enable_webhook=True):
         configure_bot_commands()
     except TelegramError:
         logger.warning("Не удалось обновить команды Telegram")
+
+    try:
+        configure_bot_description()
+    except TelegramError:
+        logger.warning("Не удалось обновить описание бота")
 
     try:
         configure_menu_button()

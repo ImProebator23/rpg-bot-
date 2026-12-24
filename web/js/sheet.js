@@ -23,6 +23,15 @@ function button(text, handler, disabled = false) {
     return node;
 }
 
+function meter(kind, value) {
+    const bar = el("div", `sheet-meter ${kind}`);
+    const fill = document.createElement("i");
+
+    fill.style.width = `${Math.max(0, Math.min(100, Number(value) || 0))}%`;
+    bar.append(fill);
+    return bar;
+}
+
 function render(data) {
     const { sheet, items } = data;
     const body = dialog.querySelector(".sheet-body");
@@ -30,7 +39,9 @@ function render(data) {
     body.replaceChildren(
         el("p", "sheet-line", `Уровень ${sheet.level}`),
         el("p", "sheet-line", `❤️ Здоровье: ${sheet.health}/100`),
-        el("p", "sheet-line", `⚡ Энергия: ${sheet.energy}/100`)
+        meter("health", sheet.health),
+        el("p", "sheet-line", `⚡ Энергия: ${sheet.energy}/100`),
+        meter("energy", sheet.energy)
     );
 
     if (sheet.free_points > 0) {

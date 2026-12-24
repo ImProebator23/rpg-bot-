@@ -1030,3 +1030,91 @@
         margin: -50px 6px 6px 0;
     }
 }
+
+/* ============================================================
+   Полировка 4.1: шапка, чат, окна, профиль
+   ============================================================ */
+
+@media (max-width: 860px) {
+    /* Название раздела помещается целиком: слово «Путь» заменяет значок. */
+    .topbar .mobile-brand span { display: none; }
+    .topbar h1 { min-width: 0; font-size: 21px; }
+
+    /* Ввод во всю ширину, инструменты отдельным рядом с подписями. */
+    html[data-page="chat"] .chat-input-row { flex-wrap: wrap; gap: 6px; }
+
+    html[data-page="chat"] .chat-input-row textarea {
+        order: -2;
+        flex: 1 1 calc(100% - 56px);
+        min-width: 0;
+    }
+
+    html[data-page="chat"] #chat-send { order: -1; width: 46px; height: 46px; }
+
+    html[data-page="chat"] .chat-input-row #chat-regenerate,
+    html[data-page="chat"] .chat-input-row #chat-sheet,
+    html[data-page="chat"] .chat-input-row #chat-dice {
+        flex: 1 1 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: auto;
+        height: 36px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
+    #chat-regenerate::after { content: "Заново"; }
+    #chat-sheet::after { content: "Герой"; }
+    #chat-dice:not(.is-active)::after { content: "Кубик"; }
+}
+
+.message-meta { flex-wrap: wrap; justify-content: flex-start; gap: 6px; margin-top: 8px; }
+.message-meta > :first-child { margin-right: auto; white-space: nowrap; }
+.message-meta button {
+    padding: 4px 10px;
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    white-space: nowrap;
+}
+
+.message-assistant { border-left: 3px solid var(--accent); }
+
+.menu-row > span:not(.icon) { flex: 1; margin-left: 12px; text-align: left; }
+.menu-row > .icon:first-child { flex: 0 0 24px; text-align: center; }
+
+.referral-card { display: flex; flex-direction: column; gap: 10px; }
+.referral-card p { margin: 0; }
+.referral-link {
+    padding: 10px 12px;
+    border: 1px dashed var(--accent-border);
+    border-radius: var(--radius-md);
+    background: var(--accent-soft);
+    font-size: 13px;
+}
+
+.sheet-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 20px;
+    border-radius: 20px;
+    border: 1px solid var(--accent-border);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+.sheet-dialog h2, .sheet-dialog h3, .sheet-dialog p { margin: 0; }
+.sheet-dialog > * { flex-shrink: 0; }
+.sheet-dialog .button { width: 100%; }
+.sheet-body, .coop-state { display: flex; flex-direction: column; gap: 8px; }
+.sheet-actions { flex-direction: column; }
+.sheet-row .button { width: auto; }
+.sheet-item {
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+.sheet-meter { height: 8px; border-radius: 99px; background: var(--input); overflow: hidden; }
+.sheet-meter > i { display: block; height: 100%; background: var(--accent); }
+.sheet-meter.health > i { background: #ef5f6b; }
