@@ -11,6 +11,10 @@ on:
       - "openrouter.py"
       - "backup.py"
       - "services_test.py"
+      - "coop.py"
+      - "api_coop.py"
+      - "coop_test.py"
+      - "api_app.py"
       - "inventory.py"
       - "stories.py"
       - "database.py"
@@ -86,6 +90,11 @@ jobs:
       - name: Run progress integration tests
         run: |
           python progress_test.py
+          python coop_test.py
+
+      - name: Check that every API module registers
+        run: |
+          python -c "from api_app import create_api_app; rules = [r.rule for r in create_api_app().url_map.iter_rules()]; assert '/api/coop/join' in rules; assert '/api/referral' in rules"
 
       - name: Run backup gateway and database copy tests
         run: |

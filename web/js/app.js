@@ -45,6 +45,7 @@ import { initializeSettings } from "./settings.js";
 import { initializeAdmin } from "./admin.js";
 import { initializeExtras } from "./extras.js";
 import { initializeSheet } from "./sheet.js";
+import { initializeCoop } from "./coop.js";
 
 const root = document.documentElement;
 
@@ -1067,6 +1068,7 @@ async function startApplication() {
     initializeSettings();
     initializeExtras();
     initializeSheet();
+    initializeCoop();
     initializeAdmin();
 
     onAuthChange(auth => {

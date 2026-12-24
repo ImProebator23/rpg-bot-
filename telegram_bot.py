@@ -10,6 +10,7 @@ from flask import jsonify, request
 
 import auth
 import config
+import coop
 import progress
 from database import db, get_database_statistics
 
@@ -959,6 +960,18 @@ def dispatch(user, command, args):
     if command == "start":
         if len(args) == 1 and args[0].upper().startswith("PATH-"):
             return activate_invite(user, args)
+
+        code = coop.parse_code(args[0]) if len(args) == 1 else None
+
+        if code and auth.has_access(user):
+            return send_message(
+                uid,
+                "👥 Тебя зовут в совместную историю.",
+                [[{
+                    "text": "🎮 Присоединиться",
+                    "web_app": {"url": f"{config.WEB_APP_URL}?coop={code}"},
+                }]],
+            )
 
         if len(args) == 1:
             try:

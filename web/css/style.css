@@ -1603,3 +1603,11 @@ html[data-font="mono"] .reading-preview {
 .chat-input-row { gap: 4px; }
 .chat-input-row .icon-button { flex: 0 0 auto; width: 38px; min-width: 38px; }
 #chat-dice.is-active { width: auto; font-size: 13px; }
+
+/* Кооператив */
+button.menu-row { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.coop-input { width: 100%; margin: 8px 0; padding: 10px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.coop-message { white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px 0; }
+.coop-user { opacity: 0.75; }
+.coop-list { display: flex; flex-direction: column; gap: 8px; }
+.sheet-dialog.is-busy { cursor: progress; }
