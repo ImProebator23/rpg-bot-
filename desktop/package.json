@@ -21,9 +21,9 @@
     "directories": { "output": "dist" },
     "win": {
       "icon": "icon.png",
+      "artifactName": "PathRPG-folder.${ext}",
       "target": ["portable", "zip"]
     },
-    "portable": { "artifactName": "PathRPG.exe" },
-    "zip": { "artifactName": "PathRPG-folder.zip" }
+    "portable": { "artifactName": "PathRPG.exe" }
   }
 }

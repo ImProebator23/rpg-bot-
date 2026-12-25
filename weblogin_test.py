@@ -18,6 +18,7 @@ def verify_environment():
 
 verify_environment()
 
+import bot
 import weblogin
 
 from api_app import create_api_app
@@ -29,6 +30,8 @@ USER = 960000001
 def setUpModule():
     open_database()
     initialize_database()
+    bot.DATABASE_READY.set()
+    bot.SERVER_READY.set()
 
     with db() as conn:
         conn.execute(
@@ -39,6 +42,8 @@ def setUpModule():
 
 
 def tearDownModule():
+    bot.SERVER_READY.clear()
+    bot.DATABASE_READY.clear()
     close_database()
 
 
