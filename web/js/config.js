@@ -1,5 +1,7 @@
 "use strict";
 
+import { getWebToken } from "./webtoken.js";
+
 export const CONFIG = Object.freeze({
     name: "Путь: Бесконечная RPG",
     version: "4.0.0",
@@ -118,7 +120,8 @@ export function isPreviewMode() {
     // Внутри Telegram (есть подписанные данные) игра всегда работает с сервером.
     return (
         CONFIG.previewMode === true &&
-        !globalThis.Telegram?.WebApp?.initData
+        !globalThis.Telegram?.WebApp?.initData &&
+        !getWebToken()
     );
 }
 

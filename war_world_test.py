@@ -3,6 +3,7 @@
 import unittest
 
 import war_orgs
+import war_reforms
 import war_world
 from war_data import GENRE_THEMES, THEMES, STATS
 
@@ -147,9 +148,7 @@ class OrgTests(unittest.TestCase):
         self.assertNotIn("us", self.world["laws"]["unclos"])
 
     def test_catalogues_are_consistent(self):
-        for code in ("politics", "history"):
-            theme = THEMES[code]
-
+        for theme in THEMES.values():
             for org in theme["orgs"].values():
                 self.assertIn(org["bonus"], war_orgs.BONUSES)
                 self.assertTrue(set(org["members"]) - {"*"}
@@ -158,7 +157,10 @@ class OrgTests(unittest.TestCase):
             for law in theme["laws"].values():
                 self.assertTrue(set(law["parties"]) <= set(theme["roles"]))
 
-        self.assertNotIn("orgs", THEMES["fantasy"])
+            self.assertGreaterEqual(len(theme["orgs"]), 8)
+            self.assertGreaterEqual(len(theme["laws"]), 4)
+            self.assertEqual(len(theme["labels"]["reforms"]), 6)
+            self.assertGreaterEqual(len(theme["glossary"]), 4)
 
     def test_joining_needs_every_player_member(self):
         self.act("ru", "org_join", key="nato")
@@ -228,6 +230,56 @@ class OrgTests(unittest.TestCase):
         self.assertIn("НАТО", text)
         self.assertIn("Устав ООН", text)
         self.assertIn({"by": "us", "against": "fr"}, self.world["violations"])
+
+
+class ReformTests(unittest.TestCase):
+    def setUp(self):
+        self.theme = THEMES["fantasy"]
+        self.player = side(self.theme, "Эльфы")
+        self.players = {"elves": self.player}
+        self.state = self.player["state"]
+
+    def act(self, action, value="", turn=1):
+        return war_reforms.act(self.theme, self.player, action, value, turn)
+
+    def step(self, turn, roll=10):
+        events, notes = [], {"elves": []}
+        war_reforms.step(
+            self.theme, turn, self.players, lambda key: roll, events, notes
+        )
+        return " ".join(events)
+
+    def test_decree_takes_two_turns(self):
+        self.act("reform_decree", "army")
+        self.assertEqual(self.state["funds"], 50)
+        self.assertEqual(self.state["stability"], 45)
+        self.assertEqual(self.step(2), "")
+        self.assertIn("проведена", self.step(3))
+        self.assertEqual(self.state["army"], 56)
+        self.assertEqual(self.state["reforms"], {"army": 1})
+
+    def test_referendum_decides_the_reform(self):
+        self.act("reform_vote", "economy")
+        self.assertIn("ОТКЛОНЕНО", self.step(1, roll=1))
+        self.assertIsNone(self.state.get("reform"))
+        self.act("reform_vote", "economy", turn=2)
+        self.assertIn("ПРИНЯТО", self.step(2, roll=20))
+        self.assertEqual(self.state["reform"]["area"], "economy")
+
+    def test_confidence_vote_has_a_pause(self):
+        self.act("ref_confidence")
+        self.step(1, roll=20)
+        self.assertEqual(self.state["stability"], 58)
+
+        with self.assertRaises(war_reforms.ReformError):
+            self.act("ref_confidence", turn=2)
+
+    def test_custom_question_costs_money(self):
+        self.assertIn("Сход народа", self.act("ref_custom", "Открыть лес?"))
+        self.assertEqual(self.state["funds"], 75)
+
+        with self.assertRaises(war_reforms.ReformError):
+            self.act("ref_confidence")
 
 
 if __name__ == "__main__":

@@ -412,10 +412,12 @@ def act(world, theme, me, action, target, key, players):
     """Действия с организациями, правом и судом. players: {код: строка}."""
 
     if not theme.get("orgs"):
-        raise OrgError("NO_ORGS", "В этом сеттинге нет международного права.")
+        raise OrgError("NO_ORGS", "В этом сеттинге нет организаций.")
 
     if action in ("sue", "court_accept", "court_reject"):
-        return court(world, me, action, target, players)
+        return court(
+            world, theme["labels"]["court"], me, action, target, players
+        )
 
     name = players[me]["name"]
 
@@ -559,8 +561,8 @@ def create(world, theme, me, title, kind, about, pact, players):
     announce(world, f"🆕 {players[me]['name']} основывает: {title}.")
 
 
-def court(world, me, action, target, players):
-    """Международный суд: иск по факту нападения или нарушения договора."""
+def court(world, title, me, action, target, players):
+    """Суд жанра: иск по факту нападения или нарушения договора."""
 
     if target == me or target not in players:
         raise OrgError("UNKNOWN_SIDE", "Такой стороны в партии нет.")
@@ -578,7 +580,7 @@ def court(world, me, action, target, players):
         world["cases"].append(fact)
         announce(
             world,
-            f"⚖️ {players[me]['name']} подаёт иск против стороны "
+            f"⚖️ {title}: {players[me]['name']} подаёт иск против стороны "
             f"{players[target]['name']}.",
         )
         return
@@ -599,14 +601,14 @@ def court(world, me, action, target, players):
         shift(mine, "prestige", -3)
         announce(
             world,
-            f"⚖️ Суд: {mine['name']} выплачивает {fine} стороне "
+            f"⚖️ {title}: {mine['name']} выплачивает {fine} стороне "
             f"{theirs['name']}.",
         )
     else:
         shift(mine, "prestige", -15)
         announce(
             world,
-            f"⚖️ {mine['name']} не признаёт суд по иску стороны "
+            f"⚖️ {title}: {mine['name']} не признаёт его по иску стороны "
             f"{theirs['name']}: авторитет −15.",
         )
 

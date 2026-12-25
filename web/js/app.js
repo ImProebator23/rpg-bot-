@@ -1,5 +1,7 @@
 "use strict";
 
+import { initializeScreen } from "./screen.js";
+
 import {
     CONFIG,
     isPreviewMode,
@@ -1072,6 +1074,7 @@ async function startApplication() {
     initializeCoop();
     initializeShop();
     initializeAdmin();
+    initializeScreen();
 
     onAuthChange(auth => {
         updateAccountDisplay(auth);

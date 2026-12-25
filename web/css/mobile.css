@@ -1141,3 +1141,13 @@
 .war-region.is-mine { border-color: var(--accent); background: var(--accent-soft); }
 .war-dialog .sheet-row { flex-wrap: wrap; }
 .war-dialog .sheet-row .button { width: auto; white-space: nowrap; }
+
+/* Полный экран и вход по коду */
+.screen-button { font-size: 18px; }
+.screen-login { width: auto; min-height: 38px; padding: 0 16px; }
+@media (min-width: 1500px) { :root { --content-width: 96vw; } }
+@media (max-width: 480px) {
+    .topbar-actions { gap: 6px; }
+    .screen-login { padding: 0 10px; font-size: 13px; }
+    .screen-login ~ a[href="#settings"] { display: none; }
+}

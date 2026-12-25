@@ -182,6 +182,7 @@ def configure_cors(app):
                 "allow_headers": [
                     "Content-Type",
                     "X-Telegram-Init-Data",
+                    "Authorization",
                     "X-Request-ID",
                     "Idempotency-Key",
                 ],

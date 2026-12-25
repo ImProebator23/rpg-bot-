@@ -4,6 +4,7 @@
 """
 
 import war_orgs
+import war_reforms
 
 START_FUNDS = 100
 MAX_BUILD = 10
@@ -101,6 +102,7 @@ def income(code, state, world, turn, theme=None):
 
     if theme:
         base += 3 * war_orgs.bonus(world, theme, code, "income")
+        base += 4 * state.get("reforms", {}).get("economy", 0)
 
     base += 8 * sum(
         1 for treaty in world["treaties"]
@@ -444,5 +446,6 @@ def process(world, theme, turn, players, die):
         production(code, player, theme, turn, notes[code])
 
     battles(world, theme, turn, players, die, events, notes)
+    war_reforms.step(theme, turn, players, die, events, notes)
 
     return events, notes

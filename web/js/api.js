@@ -11,6 +11,11 @@ import {
     getInitData
 } from "./telegram.js";
 
+import {
+    getWebToken,
+    setWebToken
+} from "./webtoken.js";
+
 const activeOperations = new Map();
 
 const RETRYABLE_STATUSES = new Set([
@@ -199,6 +204,12 @@ function serverError(response, payload) {
 
     const serverMessage = payload?.error?.message;
 
+    // Ключ входа из браузера устарел: забываем его и предлагаем войти.
+    if (code === "WEB_SESSION_EXPIRED") {
+        setWebToken("");
+        message = "Вход устарел. Обнови страницу и войди заново.";
+    }
+
     // Ошибки ИИ сервер объясняет сам, в том числе при статусах 5xx.
     if (
         (!message || code.startsWith("AI_")) &&
@@ -274,7 +285,9 @@ async function performRequest(path, options) {
 
     const initData = getInitData();
 
-    if (!initData) {
+    const webToken = initData ? "" : getWebToken();
+
+    if (!initData && !webToken) {
         throw localError("TELEGRAM_REQUIRED");
     }
 
@@ -292,7 +305,9 @@ async function performRequest(path, options) {
             ? "application/json, text/plain"
             : "application/json",
 
-        "X-Telegram-Init-Data": initData,
+        ...(initData
+            ? { "X-Telegram-Init-Data": initData }
+            : { "Authorization": `Bearer ${webToken}` }),
         "X-Request-ID": requestId
     });
 

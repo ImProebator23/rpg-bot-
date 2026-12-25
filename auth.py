@@ -26,6 +26,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl
 
+from flask import g, has_request_context
 from psycopg.types.json import Jsonb
 
 import config
@@ -122,6 +123,10 @@ def is_admin(user_id):
     """
     Проверяет ID уже подтверждённого пользователя.
     """
+
+    # Из браузера и программы для ПК админских прав нет.
+    if has_request_context() and g.get("via_web"):
+        return False
 
     # Владелец из настроек сервера или назначенный им помощник.
     return staff.is_owner(user_id) or staff.is_staff(user_id)

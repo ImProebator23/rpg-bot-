@@ -11,6 +11,7 @@ import gemini
 import openrouter
 import progress
 import war_orgs
+import war_reforms
 import war_world
 from database import db
 from stories import StoryError
@@ -315,7 +316,12 @@ def diplomacy(user_id, story_id, action, country, kind):
         war_orgs.ensure(world, theme, players)
 
         try:
-            if action in war_orgs.ACTIONS:
+            if action in war_reforms.ACTIONS:
+                news = war_reforms.act(
+                    theme, players[me], action, kind, war["turn"]
+                )
+                war_orgs.announce(world, news)
+            elif action in war_orgs.ACTIONS:
                 war_orgs.act(
                     world, theme, me, action, country, kind, players
                 )
@@ -323,7 +329,9 @@ def diplomacy(user_id, story_id, action, country, kind):
                 war_world.diplomacy(
                     world, me, action, country, kind, players, war["turn"]
                 )
-        except (war_world.RuleError, war_orgs.OrgError) as error:
+        except (
+            war_world.RuleError, war_orgs.OrgError, war_reforms.ReformError
+        ) as error:
             fail(error.code, error.message)
 
         save_states(conn, story_id, players.values())
@@ -427,7 +435,7 @@ def view(user_id, story_id):
         world = load_world(war, theme)
         data["setting"] = {
             key: value for key, value in theme.items()
-            if key not in ("orgs", "laws")
+            if key not in ("orgs", "laws", "glossary")
         }
 
         players = read_players(conn, story_id)
@@ -469,7 +477,9 @@ def view(user_id, story_id):
             return data
 
         if theme.get("orgs"):
-            data["world"].update(law_view(world, theme, me))
+            data["world"].update(
+                law_view(world, theme, me, data["me"]["state"])
+            )
 
         data["me"]["income"] = war_world.income(
             me, data["me"]["state"], world, war["turn"], theme
@@ -509,7 +519,7 @@ def view(user_id, story_id):
     return data
 
 
-def law_view(world, theme, me):
+def law_view(world, theme, me, state):
     """Организации, договоры и суд: это открытые сведения."""
 
     orgs = []
@@ -556,7 +566,18 @@ def law_view(world, theme, me):
         "bulletin": world["bulletin"][-8:],
         "bonuses": war_orgs.BONUSES,
         "create_cost": war_orgs.CREATE_COST,
-        "glossary": war_orgs.GLOSSARY,
+        "glossary": theme["glossary"],
+        "reforms": [
+            {
+                "code": code, "name": name,
+                "level": state.get("reforms", {}).get(code, 0),
+                "cost": war_reforms.cost(state, code),
+            }
+            for code, name in theme["labels"]["reforms"].items()
+        ],
+        "reform": state.get("reform"),
+        "referendum": state.get("referendum"),
+        "question_cost": war_reforms.QUESTION_COST,
     }
 
 
@@ -973,7 +994,7 @@ def build_prompt(war, turn, players, news, dispatches, facts):
                 f"Договоры: {', '.join(signed)}."
             )
 
-        parts.append("МЕЖДУНАРОДНОЕ ПРАВО:\n" + "\n".join(lines))
+        parts.append("ОРГАНИЗАЦИИ И ЗАКОНЫ МИРА:\n" + "\n".join(lines))
 
     parts.append("ФАКТЫ СЕРВЕРА:\n" + ("\n".join(facts) or "Нет."))
 

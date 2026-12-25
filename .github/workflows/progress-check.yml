@@ -21,7 +21,13 @@ on:
       - "war_data.py"
       - "api_war.py"
       - "war_test.py"
+      - "weblogin.py"
+      - "weblogin_test.py"
+      - "api_login.py"
+      - "api_core.py"
       - "war_orgs.py"
+      - "war_genres.py"
+      - "war_reforms.py"
       - "war_world.py"
       - "war_world_test.py"
       - "staff.py"
@@ -110,6 +116,7 @@ jobs:
           python shop_test.py
           python war_world_test.py
           python war_test.py
+          python weblogin_test.py
           python staff_test.py
 
       - name: Check that every API module registers

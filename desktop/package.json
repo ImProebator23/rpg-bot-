@@ -1,0 +1,29 @@
+{
+  "name": "path-rpg-desktop",
+  "productName": "PathRPG",
+  "version": "4.0.0",
+  "description": "Путь: Бесконечная RPG — программа для ПК",
+  "author": "Путь RPG",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.pathrpg.desktop",
+    "productName": "PathRPG",
+    "files": ["main.js", "loading.html", "icon.png"],
+    "directories": { "output": "dist" },
+    "win": {
+      "icon": "icon.png",
+      "target": ["portable", "zip"]
+    },
+    "portable": { "artifactName": "PathRPG.exe" },
+    "zip": { "artifactName": "PathRPG-folder.zip" }
+  }
+}

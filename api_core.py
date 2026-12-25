@@ -10,6 +10,7 @@ from flask import g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 import auth
+import weblogin
 import config
 
 from stories import StoryError
@@ -407,13 +408,33 @@ def get_telegram_init_data():
     return value
 
 
-def authenticate_request(require_access=True):
-    raw_data = get_telegram_init_data()
+def authenticate_web(require_access):
+    """Вход по ключу из браузера. Админские права так не выдаются."""
 
-    user = auth.authenticate_init_data(
-        raw_data,
-        require_game_access=require_access,
-    )
+    token = request.headers.get("Authorization", "")[7:].strip()
+
+    if not token or len(token) > 200:
+        raise APIError("WEB_SESSION_EXPIRED", "Войди заново.", 401)
+
+    g.via_web = True
+
+    try:
+        return weblogin.authenticate(token, require_access)
+    except weblogin.LoginError as error:
+        raise APIError(error.code, error.message, error.status) from error
+
+
+def authenticate_request(require_access=True):
+    if (
+        not request.headers.get("X-Telegram-Init-Data")
+        and request.headers.get("Authorization", "").startswith("Bearer ")
+    ):
+        user = authenticate_web(require_access)
+    else:
+        user = auth.authenticate_init_data(
+            get_telegram_init_data(),
+            require_game_access=require_access,
+        )
 
     user_id = user["telegram_id"]
 

@@ -16,6 +16,10 @@ import {
     isTelegramApp
 } from "./telegram.js";
 
+import {
+    getWebToken
+} from "./webtoken.js";
+
 let currentSession = null;
 let currentSettings = getDefaultSettings();
 let currentUsage = null;
@@ -212,7 +216,7 @@ export async function refreshSession(options = {}) {
             return getAuthState();
         }
 
-        if (!isTelegramApp()) {
+        if (!isTelegramApp() && !getWebToken()) {
             clearSession();
 
             throw new APIError(

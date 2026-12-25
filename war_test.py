@@ -142,6 +142,21 @@ class StrategyTests(unittest.TestCase):
             strategy.view(self.friend, self.story)["history"][0]["news"],
         )
 
+    def test_reform_and_referendum_are_saved(self):
+        strategy.diplomacy(
+            self.owner, self.story, "reform_decree", "", "army"
+        )
+        strategy.diplomacy(
+            self.friend, self.story, "ref_custom", "", "Открыть границы?"
+        )
+        self.assertEqual(
+            strategy.view(self.owner, self.story)["world"]["reform"]["area"],
+            "army",
+        )
+        self.play()
+        news = strategy.view(self.owner, self.story)["history"][0]["news"]
+        self.assertIn("Открыть границы?", news)
+
     def test_successful_spy_sees_orders(self):
         with patch.object(strategy.progress, "server_die", return_value=20):
             self.play(target="ru")

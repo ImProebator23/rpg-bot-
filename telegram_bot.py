@@ -4,6 +4,7 @@ import hmac
 import logging
 import re
 import sys
+import weblogin
 from datetime import timezone
 
 import requests
@@ -984,6 +985,22 @@ def dispatch(user, command, args):
 
     if command in admin_actions:
         auth.require_admin(uid)
+
+    if command == "login":
+        auth.require_not_blocked(user)
+        return send_message(
+            uid,
+            "🖥 Код для входа в браузере или программе для ПК:\n\n"
+            f"{weblogin.issue_code(uid)}\n\n"
+            "Действует 5 минут, один раз. Никому его не отправляй: "
+            "по нему открывается твой аккаунт.\n"
+            "Выйти на всех устройствах: /logout",
+            protect=True,
+        )
+
+    if command == "logout":
+        weblogin.logout_all(uid)
+        return send_message(uid, "🔒 Все входы вне Telegram завершены.")
 
     if command == "id":
         return send_message(uid, f"🆔 Твой Telegram ID:\n\n{uid}")

@@ -31,7 +31,8 @@ const RULES = [
     "Честное расторжение договора штрафа не даёт.",
     "Санкции режут доход цели на 15% каждые и чуть бьют по тому, кто их ввёл.",
     "Совет: один проект за раз, итог в конце хода. Шесть нейтральных голосов охотнее идут против стороны с низким авторитетом. В стратегии стран у России, США, Британии, Китая и Франции есть вето.",
-    "Политика и история: организации дают пользу (доход, оборона, разведка, стабильность или авторитет), уровень повышается за деньги. В союзы принимают участники, нападение на соратника или члена ООН бьёт по авторитету.",
+    "У каждого жанра свои организации, законы и суд. Организации дают пользу (доход, оборона, разведка, стабильность или авторитет), уровень повышается за деньги. В союзы принимают участники, нападение на соратника бьёт по авторитету (в политике ещё и нападение на члена ООН).",
+    "Реформы вводят указом или голосованием. Вотум доверия и свой вопрос меняют стабильность: всё зависит от настроений и кубика.",
     "Выход из организации или конвенции стоит авторитета. Если на тебя напали, можно подать иск в суд.",
     "Разведка: выбери цель. Сервер бросает D20: полный перехват (приказы, войска, деньги), обрывки, ничего или провал агентуры.",
     "Мастер это ИИ. Сервер скрывает чужие приказы, но пересказ своими словами он отследить не может."
@@ -421,20 +422,68 @@ function lawBlocks() {
     }
 
     const nodes = [
-        block("🏛 Международные организации", false, ...sections),
-        block("📜 Конвенции и договоры права", false, ...laws),
-        block(`⚖️ Суд${world.cases.some((item) => item.against === mine) ? " — на тебя подан иск" : ""}`,
+        ...reformBlocks(),
+        block(`🏛 ${setting.labels.orgs}`, false, ...sections),
+        block(`📜 ${setting.labels.laws}`, false, ...laws),
+        block(`⚖️ ${setting.labels.court}${world.cases.some((item) => item.against === mine) ? " — на тебя подан иск" : ""}`,
             world.cases.some((item) => item.against === mine), ...court),
-        block("📚 Словарь права", false, ...world.glossary.map(([term, text]) =>
+        block("📚 Словарь законов", false, ...world.glossary.map(([term, text]) =>
             el("p", "sheet-line", `${term} — ${text}`)))
     ];
 
     if (world.bulletin.length) {
-        nodes.unshift(block("🌐 Международные новости", true,
+        nodes.unshift(block(`🌐 ${setting.labels.news}`, true,
             ...world.bulletin.map((text) => el("p", "sheet-line", text))));
     }
 
     return nodes;
+}
+
+function reformBlocks() {
+    const { world, setting } = data;
+    const running = world.reform;
+    const ballot = world.referendum;
+
+    const rows = world.reforms.map((item) => {
+        const row = el("div", "sheet-actions");
+        row.append(el("span", "", `${item.name}: уровень ${item.level} из 3` +
+            (running?.area === item.code ? `, идёт до хода ${running.ready}` : "")));
+
+        if (item.level < 3 && !running) {
+            row.append(button(`Указом (${item.cost}, стабильность −5)`,
+                () => diplomacy("reform_decree", "", item.code)));
+            if (!ballot) {
+                row.append(button(`Через ${setting.labels.referendum.toLowerCase()} (${item.cost})`,
+                    () => diplomacy("reform_vote", "", item.code)));
+            }
+        }
+
+        return row;
+    });
+
+    const vote = ballot
+        ? [el("p", "sheet-line", "🗳 Голосование назначено, итог в конце хода.")]
+        : [button("Вотум доверия власти", () => diplomacy("ref_confidence"))];
+
+    return [
+        block("🏗 Реформы", false,
+            el("p", "sheet-line", "Реформа занимает 2 хода: +6 к показателю. Одобренная народом укрепляет стабильность."),
+            ...rows),
+        block(`🗳 ${setting.labels.referendum}`, Boolean(ballot), ...vote)
+    ];
+}
+
+function questionForm() {
+    const question = area(150, "Вопрос на голосование, например: открыть ли границы?");
+
+    return block("❓ Свой вопрос на голосование", false, question,
+        button(`Назначить (${data.world.question_cost})`, () => run(async () => {
+            update(await post("/diplomacy", {
+                action: "ref_custom", country: "", kind: question.value
+            }));
+            question.value = "";
+            showToast("Голосование назначено", "success");
+        })));
 }
 
 function orgForm() {
@@ -528,7 +577,7 @@ function renderForms() {
         }
     } else {
         nodes.push(...ordersForm(), diplomacyForm(), dispatchForm());
-        if (data.world.orgs) nodes.push(orgForm());
+        if (data.world.orgs) nodes.push(orgForm(), questionForm());
 
         if (data.is_owner) {
             nodes.push(button("Рассчитать ход сейчас", () => run(async () => {
