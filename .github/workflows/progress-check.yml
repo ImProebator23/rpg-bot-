@@ -21,6 +21,7 @@ on:
       - "war_data.py"
       - "api_war.py"
       - "war_test.py"
+      - "war_orgs.py"
       - "war_world.py"
       - "war_world_test.py"
       - "staff.py"

@@ -10,6 +10,7 @@ import coop
 import gemini
 import openrouter
 import progress
+import war_orgs
 import war_world
 from database import db
 from stories import StoryError
@@ -272,6 +273,10 @@ def choose_country(user_id, story_id, country, name):
             war_world.remove_player(world, mine["country"])
 
         war_world.add_player(world, country)
+        war_orgs.ensure(world, theme, [
+            *(p["country"] for p in players if p["user_id"] != user_id),
+            country,
+        ])
         state = war_world.prepare_state(
             dict(theme["roles"][country]["stats"]), theme
         )
@@ -307,14 +312,61 @@ def diplomacy(user_id, story_id, action, country, kind):
             p["country"]: p for p in read_players(conn, story_id)
         }
 
+        war_orgs.ensure(world, theme, players)
+
         try:
-            war_world.diplomacy(
-                world, me, action, country, kind, players, war["turn"]
-            )
-        except war_world.RuleError as error:
+            if action in war_orgs.ACTIONS:
+                war_orgs.act(
+                    world, theme, me, action, country, kind, players
+                )
+            else:
+                war_world.diplomacy(
+                    world, me, action, country, kind, players, war["turn"]
+                )
+        except (war_world.RuleError, war_orgs.OrgError) as error:
             fail(error.code, error.message)
 
+        save_states(conn, story_id, players.values())
         save_world(conn, story_id, world)
+
+
+def found_org(user_id, story_id, name, bonus, about, pact):
+    """Игрок основывает собственную организацию."""
+
+    ensure_schema()
+
+    with db() as conn:
+        coop.require_member(conn, user_id, story_id)
+        war = read_war(conn, story_id, lock=True)
+        require_idle(war)
+
+        if war["status"] != "active":
+            fail("NOT_STARTED", "Партия ещё не началась.")
+
+        me = require_player(conn, user_id, story_id)["country"]
+        theme = THEMES[war["theme"]]
+        world = load_world(war, theme)
+        players = {p["country"]: p for p in read_players(conn, story_id)}
+        war_orgs.ensure(world, theme, players)
+
+        try:
+            war_orgs.create(
+                world, theme, me, name, bonus, about, pact, players
+            )
+        except war_orgs.OrgError as error:
+            fail(error.code, error.message)
+
+        save_states(conn, story_id, players.values())
+        save_world(conn, story_id, world)
+
+
+def save_states(conn, story_id, rows):
+    for row in rows:
+        conn.execute(
+            "UPDATE rpg_war_players SET state = %s "
+            "WHERE story_id = %s AND user_id = %s",
+            (json.dumps(row["state"]), story_id, row["user_id"]),
+        )
 
 
 def start(user_id, story_id):
@@ -373,10 +425,14 @@ def view(user_id, story_id):
 
         theme = THEMES[war["theme"]]
         world = load_world(war, theme)
-        data["setting"] = theme
+        data["setting"] = {
+            key: value for key, value in theme.items()
+            if key not in ("orgs", "laws")
+        }
 
         players = read_players(conn, story_id)
         names = {row["user_id"]: row["name"] for row in players}
+        war_orgs.ensure(world, theme, [row["country"] for row in players])
 
         for row in players:
             data["players"].append({
@@ -412,8 +468,11 @@ def view(user_id, story_id):
         if not data["me"]:
             return data
 
+        if theme.get("orgs"):
+            data["world"].update(law_view(world, theme, me))
+
         data["me"]["income"] = war_world.income(
-            me, data["me"]["state"], world, war["turn"]
+            me, data["me"]["state"], world, war["turn"], theme
         )
 
         turns = conn.execute(
@@ -448,6 +507,57 @@ def view(user_id, story_id):
         ]
 
     return data
+
+
+def law_view(world, theme, me):
+    """Организации, договоры и суд: это открытые сведения."""
+
+    orgs = []
+
+    for key, org in war_orgs.catalogue(world, theme).items():
+        names = war_orgs.members(world, key)
+        level = war_orgs.level(world, key)
+        orgs.append({
+            "code": key,
+            "name": org["name"],
+            "group": org["group"],
+            "about": org["about"],
+            "bonus": war_orgs.BONUSES[org["bonus"]],
+            "pact": org["pact"],
+            "members": names,
+            "level": level,
+            "cost": 40 * level if level < war_orgs.MAX_LEVEL else 0,
+            "leave": org["leave"],
+            "head": org.get("head"),
+            "allowed": not org["only"] or me in org["only"],
+            "applicants": [
+                a["by"] for a in world["applications"] if a["org"] == key
+            ],
+            "approved": [
+                a["by"] for a in world["applications"]
+                if a["org"] == key
+                and me in world.get("approvals", {}).get(f"{key}:{a['by']}", [])
+            ],
+        })
+
+    return {
+        "orgs": orgs,
+        "laws": [
+            {
+                "code": key, "name": law["name"], "about": law["about"],
+                "parties": world["laws"].get(key, []),
+            }
+            for key, law in theme["laws"].items()
+        ],
+        "cases": world["cases"],
+        "grounds": [
+            v["by"] for v in world["violations"] if v["against"] == me
+        ],
+        "bulletin": world["bulletin"][-8:],
+        "bonuses": war_orgs.BONUSES,
+        "create_cost": war_orgs.CREATE_COST,
+        "glossary": war_orgs.GLOSSARY,
+    }
 
 
 def send_dispatch(user_id, story_id, country, text):
@@ -596,9 +706,9 @@ def submit_orders(user_id, story_id, turn, orders, statement, target,
 # Разведка: решает сервер, а не ИИ
 # ------------------------------------------------------------
 
-def spy_outcome(die, spy_state, target_state):
+def spy_outcome(die, spy_state, target_state, bonus=0):
     total = (
-        die
+        die + bonus
         + (spy_state["intel"] - 50) // 10
         - (target_state["counter"] - 50) // 10
     )
@@ -619,7 +729,7 @@ def order_lines(orders, theme):
     ]
 
 
-def run_intel(story_id, turn, players, theme):
+def run_intel(story_id, turn, players, theme, world=None):
     """Возвращает добавки к закрытым докладам: {user_id: [строки]}."""
 
     extra = {row["user_id"]: [] for row in players}
@@ -635,7 +745,11 @@ def run_intel(story_id, turn, players, theme):
         die = progress.server_die(
             spy["user_id"], f"{story_id}:{target['country']}", turn
         )
-        outcome = spy_outcome(die, spy["state"], target["state"])
+        world = world or {}
+        outcome = spy_outcome(
+            die, spy["state"], target["state"],
+            war_orgs.bonus(world, theme, spy["country"], "intel") // 2,
+        )
         lines = order_lines(
             target["orders"] if target["orders_turn"] == turn else {},
             theme,
@@ -837,6 +951,30 @@ def build_prompt(war, turn, players, news, dispatches, facts):
         for row in dispatches
     ))
 
+    theme = THEMES[war["theme"]]
+
+    if theme.get("orgs"):
+        world = load_world(war, theme)
+        war_orgs.ensure(world, theme, codes.values())
+        catalogue = war_orgs.catalogue(world, theme)
+        lines = []
+
+        for row in players:
+            joined = [
+                org["name"] for key, org in catalogue.items()
+                if row["country"] in war_orgs.members(world, key)
+            ]
+            signed = [
+                law["name"] for key, law in theme["laws"].items()
+                if row["country"] in world["laws"].get(key, [])
+            ]
+            lines.append(
+                f"[{row['country']}] организации: {', '.join(joined)}. "
+                f"Договоры: {', '.join(signed)}."
+            )
+
+        parts.append("МЕЖДУНАРОДНОЕ ПРАВО:\n" + "\n".join(lines))
+
     parts.append("ФАКТЫ СЕРВЕРА:\n" + ("\n".join(facts) or "Нет."))
 
     return "\n\n".join(parts)
@@ -937,7 +1075,7 @@ def save_turn(story_id, turn, war, players, dispatches, verdict, outcome):
     public = "\n\n".join(
         part for part in [public, "\n".join(events), *statements] if part
     )
-    intel = run_intel(story_id, turn, players, theme)
+    intel = run_intel(story_id, turn, players, theme, world)
     reports = {}
 
     for row in players:

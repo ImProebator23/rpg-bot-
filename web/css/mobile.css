@@ -1130,6 +1130,8 @@
 .war-stats { font-size: 13px; color: var(--muted); line-height: 1.6; }
 
 /* Карта фронта */
+.war-group, .war-org { padding: 8px 10px; }
+.war-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
 .war-map { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .war-region {
     display: flex; flex-direction: column; gap: 2px; padding: 8px;

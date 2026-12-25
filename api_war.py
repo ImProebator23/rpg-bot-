@@ -63,6 +63,19 @@ def diplomacy_route(story_id):
     return api_response(strategy.view(user_id, story))
 
 
+@war_api.post("/<story_id>/org")
+@protected()
+def org_route(story_id):
+    user_id, story = request_ids(story_id)
+    data = body(name=str, bonus=str, about=str, pact=bool)
+    strategy.found_org(
+        user_id, story, data["name"], data["bonus"], data["about"],
+        data["pact"],
+    )
+
+    return api_response(strategy.view(user_id, story))
+
+
 @war_api.post("/<story_id>/country")
 @protected()
 def country_route(story_id):

@@ -3,6 +3,8 @@
 Только расчёты, без базы и сети.
 """
 
+import war_orgs
+
 START_FUNDS = 100
 MAX_BUILD = 10
 NEUTRAL_DEFENSE = 15
@@ -61,6 +63,7 @@ def remove_player(world, code):
         world[name] = [t for t in world[name] if code not in t["sides"]]
 
     world["sanctions"] = [s for s in world["sanctions"] if code not in s]
+    war_orgs.forget(world, code)
 
 
 def prepare_state(state, theme):
@@ -92,9 +95,13 @@ def has_treaty(world, first, second, kinds):
     )
 
 
-def income(code, state, world, turn):
+def income(code, state, world, turn, theme=None):
     owned = sum(1 for owner in world["regions"].values() if owner == code)
     base = state["economy"] // 2 + 10 * owned
+
+    if theme:
+        base += 3 * war_orgs.bonus(world, theme, code, "income")
+
     base += 8 * sum(
         1 for treaty in world["treaties"]
         if treaty["kind"] == "trade" and code in treaty["sides"]
@@ -195,6 +202,7 @@ def break_treaties(world, breaker, victim, kinds, players, events):
 
     for treaty in broken:
         world["treaties"].remove(treaty)
+        war_orgs.violation(world, breaker, victim)
         state = players[breaker]["state"]
         state["prestige"] = max(0, state["prestige"] - 15)
         state["stability"] = max(0, state["stability"] - 5)
@@ -341,6 +349,25 @@ def battles(world, theme, turn, players, die, events, notes):
                 world, code, defender_code,
                 {"alliance", "nonaggression"}, players, events,
             )
+            war_orgs.violation(world, code, defender_code)
+
+            for pact in war_orgs.shared_pacts(
+                world, theme, code, defender_code
+            ):
+                war_orgs.shift(attacker, "prestige", -15)
+                events.append(
+                    f"⚠️ {attacker['name']} нападает на соратника по союзу "
+                    f"«{pact}»: авторитет −15."
+                )
+
+            if code in war_orgs.members(world, "un") \
+                    and defender_code in war_orgs.members(world, "un"):
+                war_orgs.shift(attacker, "prestige", -5)
+                events.append(
+                    f"⚖️ {attacker['name']} нарушает Устав ООН "
+                    "(запрет применения силы): авторитет −5."
+                )
+
             lands = sum(
                 1 for v in world["regions"].values() if v == defender_code
             )
@@ -350,16 +377,23 @@ def battles(world, theme, turn, players, die, events, notes):
                 + HOME_DEFENSE
             )
 
-            for treaty in world["treaties"]:
-                if treaty["kind"] != "alliance" \
-                        or defender_code not in treaty["sides"]:
-                    continue
+            helpers = war_orgs.defenders(world, theme, defender_code, code)
+            helpers |= {
+                side
+                for treaty in world["treaties"]
+                if treaty["kind"] == "alliance"
+                and defender_code in treaty["sides"]
+                for side in treaty["sides"]
+                if side not in (code, defender_code)
+            }
 
-                ally = next(s for s in treaty["sides"] if s != defender_code)
+            for ally in sorted(helpers & set(players)):
+                defense += power(players[ally]["state"], theme) * 0.2
+                notes[ally].append(f"🤝 Союзнику послана помощь: {name}.")
 
-                if ally != code and ally in players:
-                    defense += power(players[ally]["state"], theme) * 0.2
-                    notes[ally].append(f"🤝 Союзнику послана помощь: {name}.")
+            defense *= 1 + 0.04 * war_orgs.bonus(
+                world, theme, defender_code, "defense"
+            )
         else:
             defender = None
             defense = NEUTRAL_DEFENSE
@@ -393,6 +427,8 @@ def process(world, theme, turn, players, die):
 
     events = []
     notes = {code: [] for code in players}
+    war_orgs.ensure(world, theme, players)
+    war_orgs.turn_step(world, theme, turn, players, die, events)
     vote_result(world, theme, turn, players, die, events)
 
     for source, target in world["sanctions"]:
@@ -402,7 +438,7 @@ def process(world, theme, turn, players, die):
             )
 
     for code, player in players.items():
-        earned = income(code, player["state"], world, turn)
+        earned = income(code, player["state"], world, turn, theme)
         player["state"]["funds"] = max(0, player["state"]["funds"] + earned)
         notes[code].append(f"💰 {theme['money']}: {earned:+d} за ход.")
         production(code, player, theme, turn, notes[code])

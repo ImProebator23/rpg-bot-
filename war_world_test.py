@@ -2,6 +2,7 @@
 
 import unittest
 
+import war_orgs
 import war_world
 from war_data import GENRE_THEMES, THEMES, STATS
 
@@ -86,7 +87,8 @@ class WorldTests(unittest.TestCase):
         events, _ = self.run_turn()
 
         self.assertIn("нарушает", " ".join(events))
-        self.assertEqual(self.players["ru"]["state"]["prestige"], 35)
+        # −15 за пакт и ещё −5 за Устав ООН.
+        self.assertEqual(self.players["ru"]["state"]["prestige"], 30)
         self.assertEqual(self.world["treaties"], [])
 
     def test_offer_needs_the_other_side(self):
@@ -118,6 +120,114 @@ class WorldTests(unittest.TestCase):
         events, _ = self.run_turn(value=20)
 
         self.assertIn("перемирие", " ".join(events))
+
+
+class OrgTests(unittest.TestCase):
+    def setUp(self):
+        self.theme = THEMES["politics"]
+        self.world = war_world.empty_world(self.theme)
+        self.players = {}
+
+        for code, name in (("ru", "Россия"), ("us", "США"), ("fr", "Франция")):
+            war_world.add_player(self.world, code)
+            self.players[code] = side(self.theme, name)
+
+        war_orgs.ensure(self.world, self.theme, self.players)
+
+    def act(self, me, action, target="", key=""):
+        war_orgs.act(
+            self.world, self.theme, me, action, target, key, self.players
+        )
+
+    def test_initial_membership_is_realistic(self):
+        self.assertEqual(war_orgs.members(self.world, "nato"), ["us", "fr"])
+        self.assertEqual(war_orgs.members(self.world, "brics"), ["ru"])
+        self.assertNotIn("us", war_orgs.members(self.world, "who"))
+        self.assertIn("ru", war_orgs.members(self.world, "un"))
+        self.assertNotIn("us", self.world["laws"]["unclos"])
+
+    def test_catalogues_are_consistent(self):
+        for code in ("politics", "history"):
+            theme = THEMES[code]
+
+            for org in theme["orgs"].values():
+                self.assertIn(org["bonus"], war_orgs.BONUSES)
+                self.assertTrue(set(org["members"]) - {"*"}
+                                <= set(theme["roles"]))
+
+            for law in theme["laws"].values():
+                self.assertTrue(set(law["parties"]) <= set(theme["roles"]))
+
+        self.assertNotIn("orgs", THEMES["fantasy"])
+
+    def test_joining_needs_every_player_member(self):
+        self.act("ru", "org_join", key="nato")
+        self.act("us", "org_accept", "ru", "nato")
+        self.assertNotIn("ru", war_orgs.members(self.world, "nato"))
+        self.act("fr", "org_accept", "ru", "nato")
+        self.assertIn("ru", war_orgs.members(self.world, "nato"))
+
+    def test_outsider_cannot_decide(self):
+        self.act("fr", "org_join", key="brics")
+
+        with self.assertRaises(war_orgs.OrgError):
+            self.act("us", "org_accept", "fr", "brics")
+
+    def test_upgrade_costs_money_and_stops_at_maximum(self):
+        self.players["us"]["state"]["funds"] = 1000
+
+        for _ in range(war_orgs.MAX_LEVEL - 1):
+            self.act("us", "org_upgrade", key="nato")
+
+        self.assertEqual(self.players["us"]["state"]["funds"], 600)
+        self.assertEqual(
+            war_orgs.bonus(self.world, self.theme, "fr", "defense"), 5
+        )
+
+        with self.assertRaises(war_orgs.OrgError):
+            self.act("us", "org_upgrade", key="nato")
+
+    def test_own_organization(self):
+        war_orgs.create(
+            self.world, self.theme, "ru", "Новый союз", "income", "Торговля",
+            True, self.players,
+        )
+        self.assertEqual(war_orgs.members(self.world, "own1"), ["ru"])
+        self.assertEqual(self.players["ru"]["state"]["funds"], 20)
+        self.act("fr", "org_join", key="own1")
+        self.act("ru", "org_accept", "fr", "own1")
+        self.assertIn("fr", war_orgs.members(self.world, "own1"))
+        self.act("ru", "org_dissolve", key="own1")
+        self.assertNotIn("own1", war_orgs.catalogue(self.world, self.theme))
+
+    def test_attack_gives_grounds_for_court(self):
+        with self.assertRaises(war_orgs.OrgError):
+            self.act("fr", "sue", "ru")
+
+        war_orgs.violation(self.world, "ru", "fr")
+        self.act("fr", "sue", "ru")
+        before = self.players["fr"]["state"]["funds"]
+        self.act("ru", "court_accept", "fr")
+
+        self.assertEqual(self.players["fr"]["state"]["funds"], before + 50)
+        self.assertEqual(self.world["cases"], [])
+        self.assertEqual(self.world["violations"], [])
+
+    def test_attack_on_ally_and_un_member_is_punished(self):
+        target = next(
+            k for k, v in self.world["regions"].items() if v == "fr"
+        )
+        self.players["us"]["orders"] = {
+            "attack": {"region": target, "force": 1}
+        }
+        events, _ = war_world.process(
+            self.world, self.theme, 1, self.players, lambda key: 10
+        )
+        text = " ".join(events)
+
+        self.assertIn("НАТО", text)
+        self.assertIn("Устав ООН", text)
+        self.assertIn({"by": "us", "against": "fr"}, self.world["violations"])
 
 
 if __name__ == "__main__":

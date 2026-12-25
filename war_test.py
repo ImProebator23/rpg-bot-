@@ -121,6 +121,27 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(mine["me"]["state"]["army"], 90)
         self.assertEqual(mine["world"]["regions"]["r1"], "ru")
 
+    def test_organizations_and_law_are_saved(self):
+        strategy.diplomacy(
+            self.owner, self.story, "org_upgrade", "", "un"
+        )
+        mine = strategy.view(self.owner, self.story)
+        self.assertEqual(mine["me"]["state"]["funds"], 60)
+
+        strategy.found_org(
+            self.owner, self.story, "Наш клуб", "prestige", "Дружба", False
+        )
+        orgs = strategy.view(self.friend, self.story)["world"]["orgs"]
+        by_code = {org["code"]: org for org in orgs}
+
+        self.assertEqual(by_code["un"]["level"], 2)
+        self.assertEqual(by_code["own1"]["members"], ["ru"])
+        self.play()
+        self.assertIn(
+            "Наш клуб",
+            strategy.view(self.friend, self.story)["history"][0]["news"],
+        )
+
     def test_successful_spy_sees_orders(self):
         with patch.object(strategy.progress, "server_die", return_value=20):
             self.play(target="ru")

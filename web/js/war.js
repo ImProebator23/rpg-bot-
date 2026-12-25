@@ -31,6 +31,8 @@ const RULES = [
     "Честное расторжение договора штрафа не даёт.",
     "Санкции режут доход цели на 15% каждые и чуть бьют по тому, кто их ввёл.",
     "Совет: один проект за раз, итог в конце хода. Шесть нейтральных голосов охотнее идут против стороны с низким авторитетом. В стратегии стран у России, США, Британии, Китая и Франции есть вето.",
+    "Политика и история: организации дают пользу (доход, оборона, разведка, стабильность или авторитет), уровень повышается за деньги. В союзы принимают участники, нападение на соратника или члена ООН бьёт по авторитету.",
+    "Выход из организации или конвенции стоит авторитета. Если на тебя напали, можно подать иск в суд.",
     "Разведка: выбери цель. Сервер бросает D20: полный перехват (приказы, войска, деньги), обрывки, ничего или провал агентуры.",
     "Мастер это ИИ. Сервер скрывает чужие приказы, но пересказ своими словами он отследить не может."
 ];
@@ -259,6 +261,7 @@ function worldBlocks() {
 
     const nodes = [block("🗺 Карта фронта", true, map)];
     if (!me) return nodes;
+    if (world.orgs) nodes.push(...lawBlocks());
 
     const lines = [];
     const partner = (pair) => pair.sides.find((code) => code !== me.country);
@@ -319,6 +322,143 @@ function worldBlocks() {
         (queue.length ? ` · Готовится: ${queue.join(", ")}` : "")));
 
     return nodes;
+}
+
+// Организации, договоры и суд (только политика и история).
+function lawBlocks() {
+    const { world, me, setting } = data;
+    const mine = me.country;
+    const groups = new Map();
+
+    for (const org of world.orgs) {
+        if (!groups.has(org.group)) groups.set(org.group, []);
+        groups.get(org.group).push(org);
+    }
+
+    const card = (org) => {
+        const joined = org.members.includes(mine);
+        const inPlay = org.members.map(roleName).join(", ");
+        const nodes = [
+            el("p", "sheet-line", org.about),
+            el("p", "sheet-line", `Уровень ${org.level}. Польза: ${org.bonus}.` +
+                (org.pact ? " Оборонный союз." : "")),
+            el("p", "sheet-line", `Из сторон партии: ${inPlay || "никого"}`)
+        ];
+        const actions = el("div", "sheet-actions");
+        const act = (action, country = "") => diplomacy(action, country, org.code);
+
+        if (joined) {
+            if (org.cost) actions.append(button(`📈 Усилить (${org.cost})`, () => act("org_upgrade")));
+            actions.append(button("Выйти", () => {
+                if (window.confirm(`Выйти: ${org.name}? Авторитет −${org.leave}.`)) act("org_leave");
+            }));
+            if (org.head === mine) actions.append(button("Распустить", () => {
+                if (window.confirm(`Распустить ${org.name}?`)) act("org_dissolve");
+            }));
+        } else if (org.applicants.includes(mine)) {
+            actions.append(el("span", "", "⏳ Заявка на рассмотрении"));
+        } else if (org.allowed) {
+            actions.append(button("Вступить", () => act("org_join")));
+        } else {
+            actions.append(el("span", "", "Недоступно по географии"));
+        }
+
+        const decides = org.head ? org.head === mine : joined;
+
+        for (const code of org.applicants) {
+            if (code === mine || !decides) continue;
+            actions.append(el("span", "", `📨 Заявка: ${roleName(code)}`));
+            if (org.approved.includes(code)) {
+                actions.append(el("span", "", "ты за, ждём остальных"));
+            } else {
+                actions.append(button("Принять", () => act("org_accept", code)),
+                    button("Отклонить", () => act("org_reject", code)));
+            }
+        }
+
+        const node = block(`${joined ? "✅ " : ""}${org.name}`, false, ...nodes, actions);
+        node.classList.add("war-org");
+        return node;
+    };
+
+    const sections = [...groups].map(([title, orgs]) => {
+        const node = block(title, false, ...orgs.map(card));
+        node.classList.add("war-group");
+        return node;
+    });
+
+    const laws = world.laws.map((law) => {
+        const signed = law.parties.includes(mine);
+        const row = el("div", "sheet-row");
+        row.append(el("span", "", `${signed ? "✅ " : ""}${law.name}. ${law.about}`),
+            button(signed ? "Выйти" : "Присоединиться", () => {
+                if (signed && !window.confirm(`Выйти: ${law.name}? Авторитет −8.`)) return;
+                diplomacy(signed ? "law_leave" : "law_join", "", law.code);
+            }));
+        return row;
+    });
+
+    const court = [];
+
+    for (const code of world.grounds) {
+        const open = world.cases.some((item) => item.by === mine && item.against === code);
+        court.push(open ? el("p", "sheet-line", `⏳ Иск подан: ${roleName(code)}`)
+            : button(`Подать иск: ${roleName(code)}`, () => diplomacy("sue", code)));
+    }
+
+    for (const item of world.cases) {
+        if (item.against !== mine) continue;
+        const actions = el("div", "sheet-actions");
+        actions.append(el("strong", "", `⚖️ Иск от: ${roleName(item.by)}`),
+            button("Признать суд (штраф до 50, авторитет −3)", () => diplomacy("court_accept", item.by)),
+            button("Отвергнуть (авторитет −15)", () => diplomacy("court_reject", item.by)));
+        court.push(actions);
+    }
+
+    if (!court.length) {
+        court.push(el("p", "sheet-line",
+            "Иск можно подать, если на тебя напали или нарушили договор с тобой."));
+    }
+
+    const nodes = [
+        block("🏛 Международные организации", false, ...sections),
+        block("📜 Конвенции и договоры права", false, ...laws),
+        block(`⚖️ Суд${world.cases.some((item) => item.against === mine) ? " — на тебя подан иск" : ""}`,
+            world.cases.some((item) => item.against === mine), ...court),
+        block("📚 Словарь права", false, ...world.glossary.map(([term, text]) =>
+            el("p", "sheet-line", `${term} — ${text}`)))
+    ];
+
+    if (world.bulletin.length) {
+        nodes.unshift(block("🌐 Международные новости", true,
+            ...world.bulletin.map((text) => el("p", "sheet-line", text))));
+    }
+
+    return nodes;
+}
+
+function orgForm() {
+    const name = el("input", "coop-input");
+    name.placeholder = "Название организации";
+    name.maxLength = 40;
+
+    const bonus = select(Object.entries(data.world.bonuses));
+    const about = area(200, "Цель и устав в двух фразах");
+    const pact = el("input");
+    pact.type = "checkbox";
+    const check = el("label", "war-check");
+    check.append(pact, el("span", "", "Оборонный союз: участники помогают при нападении"));
+
+    return block("➕ Основать свою организацию", false,
+        field("Название", name), field("Направление", bonus), field("Устав", about), check,
+        button(`Основать (${data.world.create_cost})`, () => run(async () => {
+            update(await post("/org", {
+                name: name.value, bonus: bonus.value, about: about.value, pact: pact.checked
+            }));
+            name.value = "";
+            about.value = "";
+            showToast("Организация основана", "success");
+        })));
 }
 
 function dispatchForm() {
@@ -388,6 +528,7 @@ function renderForms() {
         }
     } else {
         nodes.push(...ordersForm(), diplomacyForm(), dispatchForm());
+        if (data.world.orgs) nodes.push(orgForm());
 
         if (data.is_owner) {
             nodes.push(button("Рассчитать ход сейчас", () => run(async () => {
@@ -440,7 +581,9 @@ function renderState() {
     const opened = new Map([...state.querySelectorAll("details")]
         .map((node) => [node.firstChild.textContent, node.open]));
 
-    for (const node of nodes) {
+    const all = nodes.flatMap((node) => [node, ...node.querySelectorAll("details")]);
+
+    for (const node of all) {
         if (node.tagName === "DETAILS" && opened.has(node.firstChild.textContent)) {
             node.open = opened.get(node.firstChild.textContent);
         }
