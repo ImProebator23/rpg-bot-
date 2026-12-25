@@ -129,13 +129,13 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(mine["me"]["state"]["funds"], 60)
 
         strategy.found_org(
-            self.owner, self.story, "Наш клуб", "prestige", "Дружба", False
+            self.friend, self.story, "Наш клуб", "prestige", "Дружба", False
         )
-        orgs = strategy.view(self.friend, self.story)["world"]["orgs"]
+        orgs = strategy.view(self.owner, self.story)["world"]["orgs"]
         by_code = {org["code"]: org for org in orgs}
 
         self.assertEqual(by_code["un"]["level"], 2)
-        self.assertEqual(by_code["own1"]["members"], ["ru"])
+        self.assertEqual(by_code["own1"]["members"], ["us"])
         self.play()
         self.assertIn(
             "Наш клуб",
