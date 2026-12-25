@@ -1137,3 +1137,5 @@
 }
 .war-region.is-taken { border-style: solid; background: var(--surface-hover); }
 .war-region.is-mine { border-color: var(--accent); background: var(--accent-soft); }
+.war-dialog .sheet-row { flex-wrap: wrap; }
+.war-dialog .sheet-row .button { width: auto; white-space: nowrap; }

@@ -23,6 +23,10 @@ on:
       - "war_test.py"
       - "war_world.py"
       - "war_world_test.py"
+      - "staff.py"
+      - "bot_staff.py"
+      - "staff_test.py"
+      - "auth.py"
       - "api_coop.py"
       - "telegram_bot.py"
       - "api_app.py"
@@ -105,6 +109,7 @@ jobs:
           python shop_test.py
           python war_world_test.py
           python war_test.py
+          python staff_test.py
 
       - name: Check that every API module registers
         run: |

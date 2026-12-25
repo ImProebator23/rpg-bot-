@@ -29,6 +29,7 @@ from urllib.parse import parse_qsl
 from psycopg.types.json import Jsonb
 
 import config
+import staff
 
 from database import db
 
@@ -122,10 +123,8 @@ def is_admin(user_id):
     Проверяет ID уже подтверждённого пользователя.
     """
 
-    return (
-        type(user_id) is int
-        and user_id == config.ADMIN_ID
-    )
+    # Владелец из настроек сервера или назначенный им помощник.
+    return staff.is_owner(user_id) or staff.is_staff(user_id)
 
 
 def require_admin(user_id):

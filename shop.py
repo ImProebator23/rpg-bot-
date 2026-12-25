@@ -136,6 +136,30 @@ def redeem(user_id, item):
         )
 
 
+def gift(user_id, item):
+    """Подарок от администрации. False, если дарить некому или нечего."""
+
+    require_item(item)
+    ensure_schema()
+
+    with db() as conn:
+        user = conn.execute(
+            "SELECT 1 FROM rpg_users WHERE telegram_id = %s FOR UPDATE",
+            (user_id,),
+        ).fetchone()
+
+        if not user or item in owned_items(conn, user_id):
+            return False
+
+        conn.execute(
+            "INSERT INTO rpg_purchases (charge_id, user_id, item) "
+            "VALUES (%s, %s, %s)",
+            (f"gift:{uuid.uuid4().hex}", user_id, item),
+        )
+
+    return True
+
+
 def invoice(user_id, item):
     """Параметры createInvoiceLink для Telegram Stars."""
 

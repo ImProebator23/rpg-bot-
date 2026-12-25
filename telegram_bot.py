@@ -3,12 +3,14 @@
 import hmac
 import logging
 import re
+import sys
 from datetime import timezone
 
 import requests
 from flask import jsonify, request
 
 import auth
+import bot_staff
 import config
 import coop
 import progress
@@ -51,6 +53,7 @@ ADMIN_COMMANDS = {
     "maintenance": "🛠 Технические работы",
     "registration": "🚪 Регистрация",
     "limits": "⚡ Игровые лимиты",
+    **bot_staff.COMMANDS,
 }
 
 
@@ -554,6 +557,8 @@ def show_admin(user):
         [button("👥 Игроки", "users"), button("📈 Сервер", "server")],
         [button("⚡ Лимиты", "limits"), button("🛠 Техработы", "maintenance")],
         [button("🚪 Регистрация", "registration")],
+        [button("🛡 Помощники", "admins"), button("📜 Журнал", "log")],
+        [button("🩺 Диагностика", "diag"), button("💾 Копия базы", "backup")],
         [button("🔄 Обновить", "admin")],
         *back_keyboard(),
     ]
@@ -985,6 +990,10 @@ def dispatch(user, command, args):
 
     if command == "refund":
         auth.require_admin(uid)
+
+        if uid != config.ADMIN_ID:
+            return send_message(uid, "⚠️ Возвраты делает только владелец.")
+
         return refund_payment(uid, args)
 
     # Помощь по оплате доступна всем, даже заблокированным.
@@ -1058,6 +1067,9 @@ def dispatch(user, command, args):
             user["notifications_enabled"] = enabled
 
         return show_settings(user)
+
+    if command in bot_staff.COMMANDS:
+        return bot_staff.handle(sys.modules[__name__], user, command, args)
 
     if command == "invite":
         return show_invite_friend(user)

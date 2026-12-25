@@ -20,7 +20,7 @@ TABLES = (
     "rpg_memories", "rpg_events", "rpg_savepoints", "rpg_achievements",
     "rpg_sheets", "rpg_referrals", "rpg_purchases", "rpg_rooms",
     "rpg_room_members", "rpg_wars", "rpg_war_players", "rpg_war_turns",
-    "rpg_war_dispatches",
+    "rpg_war_dispatches", "rpg_staff",
 )
 
 MAX_FILE_BYTES = 45 * 1024 * 1024
@@ -77,6 +77,21 @@ def claim_day(day):
 def release_day(day):
     with db() as conn:
         conn.execute("DELETE FROM rpg_backups WHERE day = %s", (day,))
+
+
+def send_now():
+    """Копия по команде владельца, вне суточного расписания."""
+
+    content = build_backup()
+
+    if len(content) > MAX_FILE_BYTES:
+        return False
+
+    return send_document(
+        f"rpg-backup-{datetime.now(timezone.utc):%Y-%m-%d-%H%M}.json.gz",
+        content,
+        "Резервная копия базы. Не пересылайте: внутри данные игроков.",
+    )
 
 
 def run_once():
