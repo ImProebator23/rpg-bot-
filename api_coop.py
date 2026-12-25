@@ -43,6 +43,7 @@ def body(*fields):
 def view(user_id, story_id):
     data = coop.room_view(user_id, story_id)
     data["strategy"] = strategy.has_war(data["story_id"])
+    data["war_title"] = strategy.title_for(data["story_id"])
     name = bot_username()
     data["link"] = (
         f"https://t.me/{name}?start=coop_{data['code']}" if name else None

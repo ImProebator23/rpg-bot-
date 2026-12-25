@@ -123,7 +123,7 @@ function showRoom(data) {
     }
 
     if (data.is_owner) {
-        actions.append(button("🌍 Стратегия стран", () => call(async () => {
+        actions.append(button(data.war_title || "⚔️ Партия сторон", () => call(async () => {
             await openStrategy(data.story_id);
         })));
     }

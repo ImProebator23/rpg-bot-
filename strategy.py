@@ -10,10 +10,11 @@ import coop
 import gemini
 import openrouter
 import progress
+import war_world
 from database import db
 from stories import StoryError
 from war_data import (
-    COUNTRIES, MASTER_PROMPT, SECTION_TITLES, SECTIONS, STATS,
+    GENRE_THEMES, MASTER_PROMPT, SECTIONS, STATS, THEMES,
 )
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,10 @@ SCHEMA = (
         text TEXT NOT NULL
     )
     """,
+    "ALTER TABLE rpg_wars ADD COLUMN IF NOT EXISTS "
+    "theme TEXT NOT NULL DEFAULT 'politics'",
+    "ALTER TABLE rpg_wars ADD COLUMN IF NOT EXISTS "
+    "world TEXT NOT NULL DEFAULT '{}'",
 )
 
 _schema_lock = threading.Lock()
@@ -164,48 +169,112 @@ def scenario_text(conn, story_id):
     return "\n".join(part for part in parts if part)[:3000]
 
 
-def choose_country(user_id, story_id, country, name):
-    """Владелец создаёт партию, участники комнаты выбирают страны."""
+def story_genre(conn, story_id):
+    row = conn.execute(
+        "SELECT genre FROM rpg_stories WHERE id = %s", (story_id,)
+    ).fetchone()
+
+    return row["genre"] if row else "custom"
+
+
+def title_for(story_id):
+    """Название режима для кнопки в комнате."""
 
     ensure_schema()
 
-    if country not in COUNTRIES:
-        fail("UNKNOWN_COUNTRY", "Неизвестная страна.", 400)
+    with db() as conn:
+        war = read_war(conn, story_id)
+        theme = war["theme"] if war else GENRE_THEMES.get(
+            story_genre(conn, story_id)
+        )
 
-    title = COUNTRIES[country]["name"]
+    return THEMES[theme]["title"] if theme else "⚔️ Партия сторон"
 
-    if country == "custom":
-        title = " ".join(name.split())[:30]
 
-        if len(title) < 2:
-            fail("NAME_REQUIRED", "Назови свою страну.", 400)
+def load_world(war, theme):
+    return json.loads(war["world"]) or war_world.empty_world(theme)
+
+
+def save_world(conn, story_id, world):
+    conn.execute(
+        "UPDATE rpg_wars SET world = %s WHERE story_id = %s",
+        (json.dumps(world, ensure_ascii=False), story_id),
+    )
+
+
+def require_idle(war):
+    if not war:
+        fail("NO_GAME", "Партия не создана.")
+    if war["resolving_at"]:
+        fail("TURN_CHANGED", "Мастер считает ход, подожди немного.")
+
+
+def create(user_id, story_id, theme):
+    """Партию создаёт владелец; жанр истории задаёт набор."""
+
+    ensure_schema()
 
     with db() as conn:
         room = coop.require_member(conn, user_id, story_id)
+
+        if room["owner_id"] != user_id:
+            fail("OWNER_ONLY", "Партию создаёт владелец комнаты.", 403)
+
+        # Свободный выбор только у историй без «своего» жанра.
+        theme = GENRE_THEMES.get(story_genre(conn, story_id), theme)
+
+        if theme not in THEMES:
+            fail("UNKNOWN_THEME", "Неизвестный режим.", 400)
+
+        conn.execute(
+            "INSERT INTO rpg_wars (story_id, scenario, theme, world) "
+            "VALUES (%s, %s, %s, %s) ON CONFLICT (story_id) DO NOTHING",
+            (story_id, scenario_text(conn, story_id), theme,
+             json.dumps(war_world.empty_world(THEMES[theme]))),
+        )
+
+
+def choose_country(user_id, story_id, country, name):
+    ensure_schema()
+
+    with db() as conn:
+        coop.require_member(conn, user_id, story_id)
         war = read_war(conn, story_id, lock=True)
+        require_idle(war)
+        theme = THEMES[war["theme"]]
 
-        if not war:
-            if room["owner_id"] != user_id:
-                fail("OWNER_ONLY", "Партию создаёт владелец комнаты.", 403)
+        if country not in theme["roles"]:
+            fail("UNKNOWN_COUNTRY", "Неизвестная сторона.", 400)
 
-            conn.execute(
-                "INSERT INTO rpg_wars (story_id, scenario) VALUES (%s, %s)",
-                (story_id, scenario_text(conn, story_id)),
-            )
-        elif war["status"] != "lobby":
-            players = read_players(conn, story_id)
+        title = theme["roles"][country]["name"]
 
-            if any(row["user_id"] == user_id for row in players):
-                fail("GAME_STARTED", "Партия уже идёт.")
+        if country == "custom":
+            title = " ".join(name.split())[:30]
+
+            if len(title) < 2:
+                fail("NAME_REQUIRED", "Придумай название.", 400)
 
         players = read_players(conn, story_id)
+        mine = next((p for p in players if p["user_id"] == user_id), None)
+
+        if mine and war["status"] != "lobby":
+            fail("GAME_STARTED", "Партия уже идёт.")
 
         if any(
             row["country"] == country and row["user_id"] != user_id
             for row in players
         ):
-            fail("COUNTRY_TAKEN", "Эту страну уже заняли.")
+            fail("COUNTRY_TAKEN", "Эта сторона уже занята.")
 
+        world = load_world(war, theme)
+
+        if mine:
+            war_world.remove_player(world, mine["country"])
+
+        war_world.add_player(world, country)
+        state = war_world.prepare_state(
+            dict(theme["roles"][country]["stats"]), theme
+        )
         conn.execute(
             "INSERT INTO rpg_war_players "
             "(story_id, user_id, country, name, state) "
@@ -213,9 +282,39 @@ def choose_country(user_id, story_id, country, name):
             "ON CONFLICT (story_id, user_id) DO UPDATE SET "
             "country = EXCLUDED.country, name = EXCLUDED.name, "
             "state = EXCLUDED.state",
-            (story_id, user_id, country, title,
-             json.dumps(COUNTRIES[country]["stats"])),
+            (story_id, user_id, country, title, json.dumps(state)),
         )
+        save_world(conn, story_id, world)
+
+
+def diplomacy(user_id, story_id, action, country, kind):
+    """Договоры, санкции и голосование действуют между ходами."""
+
+    ensure_schema()
+
+    with db() as conn:
+        coop.require_member(conn, user_id, story_id)
+        war = read_war(conn, story_id, lock=True)
+        require_idle(war)
+
+        if war["status"] != "active":
+            fail("NOT_STARTED", "Партия ещё не началась.")
+
+        me = require_player(conn, user_id, story_id)["country"]
+        theme = THEMES[war["theme"]]
+        world = load_world(war, theme)
+        players = {
+            p["country"]: p for p in read_players(conn, story_id)
+        }
+
+        try:
+            war_world.diplomacy(
+                world, me, action, country, kind, players, war["turn"]
+            )
+        except war_world.RuleError as error:
+            fail(error.code, error.message)
+
+        save_world(conn, story_id, world)
 
 
 def start(user_id, story_id):
@@ -258,10 +357,23 @@ def view(user_id, story_id):
             "me": None,
             "history": [],
             "dispatches": [],
+            "setting": None,
+            "themes": [],
+            "world": None,
         }
 
         if not war:
+            preset = GENRE_THEMES.get(story_genre(conn, story_id))
+            data["themes"] = [
+                {"code": code, "title": theme["title"]}
+                for code, theme in THEMES.items()
+                if not preset or code == preset
+            ]
             return data
+
+        theme = THEMES[war["theme"]]
+        world = load_world(war, theme)
+        data["setting"] = theme
 
         players = read_players(conn, story_id)
         names = {row["user_id"]: row["name"] for row in players}
@@ -270,7 +382,7 @@ def view(user_id, story_id):
             data["players"].append({
                 "country": row["country"],
                 "name": row["name"],
-                "flag": COUNTRIES[row["country"]]["flag"],
+                "flag": theme["roles"][row["country"]]["flag"],
                 "you": row["user_id"] == user_id,
                 "ready": row["orders_turn"] == war["turn"],
             })
@@ -286,8 +398,23 @@ def view(user_id, story_id):
                     ),
                 }
 
+        me = data["me"]["country"] if data["me"] else None
+        data["world"] = {
+            "regions": world["regions"],
+            "sanctions": world["sanctions"],
+            "ceasefire_until": world["ceasefire_until"],
+            "resolution": world["resolution"],
+            # Договоры и предложения видят только их участники.
+            "treaties": [t for t in world["treaties"] if me in t["sides"]],
+            "offers": [t for t in world["offers"] if me in t["sides"]],
+        }
+
         if not data["me"]:
             return data
+
+        data["me"]["income"] = war_world.income(
+            me, data["me"]["state"], world, war["turn"]
+        )
 
         turns = conn.execute(
             "SELECT turn, game_date, news, reports FROM rpg_war_turns "
@@ -368,7 +495,7 @@ def send_dispatch(user_id, story_id, country, text):
         )
 
 
-def clean_orders(orders, statement, target):
+def clean_orders(orders, statement, target, build, attack, force, theme):
     if not isinstance(orders, dict) or set(orders) - set(SECTIONS):
         fail("INVALID_ORDERS", "Некорректные приказы.", 400)
 
@@ -392,17 +519,37 @@ def clean_orders(orders, statement, target):
     if target:
         result["target"] = target
 
+    if not isinstance(build, dict) or set(build) - set(theme["units"]):
+        fail("INVALID_BUILD", "Неизвестный вид войск.", 400)
+
+    if any(
+        type(count) is not int or not 0 <= count <= war_world.MAX_BUILD
+        for count in build.values()
+    ):
+        fail("INVALID_BUILD", "Заказ: от 0 до 10 единиц.", 400)
+
+    ordered = {unit: count for unit, count in build.items() if count}
+
+    if ordered:
+        result["build"] = ordered
+
+    if attack:
+        if attack not in theme["regions"] or force not in (1, 2, 3):
+            fail("INVALID_ATTACK", "Некорректная цель наступления.", 400)
+
+        result["attack"] = {"region": attack, "force": force}
+
     if not result:
         fail("EMPTY_ORDERS", "Отдай хотя бы один приказ.", 400)
 
     return result
 
 
-def submit_orders(user_id, story_id, turn, orders, statement, target):
+def submit_orders(user_id, story_id, turn, orders, statement, target,
+                  build=None, attack="", force=1):
     """Сохраняет приказы. True, если все страны готовы."""
 
     ensure_schema()
-    cleaned = clean_orders(orders, statement, target)
 
     with db() as conn:
         coop.require_member(conn, user_id, story_id)
@@ -415,6 +562,16 @@ def submit_orders(user_id, story_id, turn, orders, statement, target):
             fail("TURN_CHANGED", "Этот ход уже рассчитывается.")
 
         player = require_player(conn, user_id, story_id)
+        cleaned = clean_orders(
+            orders, statement, target, build or {}, attack, force,
+            THEMES[war["theme"]],
+        )
+
+        if cleaned.get("attack") and load_world(
+            war, THEMES[war["theme"]]
+        )["regions"].get(attack) == player["country"]:
+            fail("OWN_REGION", "Эта земля уже твоя.", 400)
+
         others = {
             row["country"] for row in read_players(conn, story_id)
         } - {player["country"]}
@@ -462,7 +619,7 @@ def order_lines(orders):
     ]
 
 
-def run_intel(story_id, turn, players):
+def run_intel(story_id, turn, players, theme):
     """Возвращает добавки к закрытым докладам: {user_id: [строки]}."""
 
     extra = {row["user_id"]: [] for row in players}
@@ -487,12 +644,26 @@ def run_intel(story_id, turn, players):
 
         if outcome == "success":
             state = target["state"]
+            forces = ", ".join(
+                f"{theme['units'][unit]['name']} ×{count}"
+                for unit, count in state.get("units", {}).items()
+            )
+            plan = (
+                target["orders"].get("attack")
+                if target["orders_turn"] == turn else None
+            )
+
+            if plan:
+                lines.append(
+                    f"{theme['attack']}: "
+                    f"«{theme['regions'][plan['region']]}»"
+                )
+
             mine.append(
                 f"{head} Перехвачено:\n"
                 + ("\n".join(lines) or "Новых приказов не обнаружено.")
-                + f"\nОценка: армия {state['army']}, "
-                f"экономика {state['economy']}, "
-                f"стабильность {state['stability']}."
+                + f"\nСилы: {forces or 'не обнаружены'}. "
+                f"{theme['money']}: {state.get('funds', 0)}."
             )
         elif outcome == "partial":
             piece = (
@@ -607,7 +778,7 @@ def claim(user_id, story_id, turn, forced):
             "WHERE story_id = %s AND turn = %s AND status = 'active' "
             "AND (resolving_at IS NULL "
             "OR resolving_at < NOW() - INTERVAL '5 minutes') "
-            "RETURNING scenario, game_date",
+            "RETURNING scenario, game_date, theme, world",
             (story_id, turn),
         ).fetchone()
 
@@ -633,9 +804,10 @@ def claim(user_id, story_id, turn, forced):
     return claimed, players, news, dispatches
 
 
-def build_prompt(war, turn, players, news, dispatches):
+def build_prompt(war, turn, players, news, dispatches, facts):
     codes = {row["user_id"]: row["country"] for row in players}
     parts = [
+        f"РЕЖИМ: {THEMES[war['theme']]['title']}",
         f"ВВОДНАЯ:\n{war['scenario']}",
         f"Текущая дата в игре: {war['game_date'] or 'по вводной'}",
         "ПРОШЛЫЕ НОВОСТИ:\n" + "\n".join(
@@ -664,7 +836,39 @@ def build_prompt(war, turn, players, news, dispatches):
         for row in dispatches
     ))
 
+    parts.append("ФАКТЫ СЕРВЕРА:\n" + ("\n".join(facts) or "Нет."))
+
     return "\n\n".join(parts)
+
+
+def simulate(story_id, turn, war, players):
+    """Считает деньги, производство, бои и совет до обращения к ИИ."""
+
+    theme = THEMES[war["theme"]]
+    world = load_world(war, theme)
+    active = {row["country"] for row in players}
+
+    for code in set(world["regions"].values()) - active - {""}:
+        war_world.remove_player(world, code)
+
+    sides = {}
+
+    for row in players:
+        war_world.add_player(world, row["country"])
+        sides[row["country"]] = {
+            "name": row["name"],
+            "state": war_world.prepare_state(
+                json.loads(json.dumps(row["state"])), theme
+            ),
+            "orders": row["orders"] if row["orders_turn"] == turn else {},
+        }
+
+    events, notes = war_world.process(
+        world, theme, turn, sides,
+        lambda key: progress.server_die(0, f"{story_id}:{key}", turn),
+    )
+
+    return theme, world, sides, events, notes
 
 
 def secrets_hidden_from(user_id, turn, players, dispatches):
@@ -701,10 +905,11 @@ def resolve(user_id, story_id, turn, forced=False):
     war, players, news, dispatches = claim(user_id, story_id, turn, forced)
 
     try:
+        outcome = simulate(story_id, turn, war, players)
         verdict = ask_master(
-            build_prompt(war, turn, players, news, dispatches)
+            build_prompt(war, turn, players, news, dispatches, outcome[3])
         )
-        save_turn(story_id, turn, war, players, dispatches, verdict)
+        save_turn(story_id, turn, war, players, dispatches, verdict, outcome)
     except Exception:
         with db() as conn:
             conn.execute(
@@ -716,7 +921,8 @@ def resolve(user_id, story_id, turn, forced=False):
         raise
 
 
-def save_turn(story_id, turn, war, players, dispatches, verdict):
+def save_turn(story_id, turn, war, players, dispatches, verdict, outcome):
+    theme, world, sides, events, notes = outcome
     game_date = str(verdict.get("game_date") or war["game_date"])[:80]
     public = scrub(
         verdict["news"][:4000],
@@ -727,8 +933,10 @@ def save_turn(story_id, turn, war, players, dispatches, verdict):
         for row in players
         if row["orders_turn"] == turn and row["orders"].get("statement")
     ]
-    public = "\n\n".join(part for part in [public, *statements] if part)
-    intel = run_intel(story_id, turn, players)
+    public = "\n\n".join(
+        part for part in [public, "\n".join(events), *statements] if part
+    )
+    intel = run_intel(story_id, turn, players, theme)
     reports = {}
 
     for row in players:
@@ -738,7 +946,7 @@ def save_turn(story_id, turn, war, players, dispatches, verdict):
             secrets_hidden_from(row["user_id"], turn, players, dispatches),
         )
         reports[str(row["user_id"])] = "\n\n".join(
-            [own, *intel[row["user_id"]]]
+            [own, "\n".join(notes[row["country"]]), *intel[row["user_id"]]]
         )
 
     effects = verdict.get("effects")
@@ -759,13 +967,15 @@ def save_turn(story_id, turn, war, players, dispatches, verdict):
                 "WHERE story_id = %s AND user_id = %s",
                 (
                     json.dumps(apply_effects(
-                        row["state"], effects.get(row["country"])
+                        sides[row["country"]]["state"],
+                        effects.get(row["country"]),
                     )),
                     story_id,
                     row["user_id"],
                 ),
             )
 
+        save_world(conn, story_id, world)
         conn.execute(
             "UPDATE rpg_wars SET turn = turn + 1, game_date = %s, "
             "resolving_at = NULL WHERE story_id = %s",

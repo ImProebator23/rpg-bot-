@@ -11,24 +11,32 @@ import { showToast } from "./app.js";
 import { el } from "./ui.js";
 
 const POLL_MS = 8000;
-const STAT_TITLES = {
-    army: "Армия", economy: "Экономика", intel: "Разведка",
-    counter: "Контрразведка", stability: "Стабильность", prestige: "Авторитет"
+const TREATIES = {
+    alliance: "Военный союз",
+    nonaggression: "Пакт о ненападении",
+    trade: "Торговый договор"
+};
+const RESOLUTIONS = {
+    condemn: "Осуждение",
+    sanctions: "Коллективные санкции",
+    ceasefire: "Всеобщее перемирие"
 };
 const RULES = [
-    "Каждый игрок ведёт свою страну. Вводную задаёт история владельца комнаты.",
-    "Ход: все отдают приказы ведомствам. Когда готовы все, мастер считает их одновременно. Владелец может рассчитать ход раньше.",
-    "Приказы секретны. Все видят только новости и публичные заявления, свой закрытый доклад видишь только ты.",
-    "Чужие планы узнают двумя путями: дипломатией (депеши, по желанию адресата) или разведкой.",
-    "Разведка: выбери цель. Сервер бросает D20, учитывая твою разведку и чужую контрразведку: полный перехват, обрывки, ничего или провал агентуры.",
-    "Депеша видна только тебе и получателю. Обещания в депешах никто не обязан выполнять.",
-    "Действия ограничены силами, деньгами и временем. Показатели меняются максимум на 10 за ход.",
+    "Каждый игрок ведёт свою сторону. Вводную задаёт история владельца комнаты, набор сторон — её жанр.",
+    "Ход: все отдают приказы. Когда готовы все, сервер считает деньги, производство, бои и совет, а ИИ-мастер это описывает. Владелец может рассчитать ход раньше.",
+    "Приказы, войска и деньги секретны. Все видят карту, новости, санкции, голосования и публичные заявления.",
+    "Доход зависит от экономики и числа земель. Содержание войск стоит денег. Заказ готовится от 1 до 3 ходов.",
+    "Наступление: выбери землю и долю сил. Защитнику помогают укрепления и военные союзники, исход решают силы и кубик.",
+    "Договоры видят только участники. Нападение на партнёра по союзу или пакту и санкции против партнёра по союзу или торговле — нарушение: авторитет −15, стабильность −5, об этом узнают все.",
+    "Честное расторжение договора штрафа не даёт.",
+    "Санкции режут доход цели на 15% каждые и чуть бьют по тому, кто их ввёл.",
+    "Совет: один проект за раз, итог в конце хода. Шесть нейтральных голосов охотнее идут против стороны с низким авторитетом. В стратегии стран у России, США, Британии, Китая и Франции есть вето.",
+    "Разведка: выбери цель. Сервер бросает D20: полный перехват (приказы, войска, деньги), обрывки, ничего или провал агентуры.",
     "Мастер это ИИ. Сервер скрывает чужие приказы, но пересказ своими словами он отследить не может."
 ];
 
 let dialog = null;
 let data = null;
-let reference = null;
 let formKey = "";
 let timer = null;
 let busy = false;
@@ -96,65 +104,221 @@ function post(tail, body) {
     return api.post(path(tail), body, { timeout: CONFIG.network.generationTimeout });
 }
 
+function roleName(code) {
+    const player = data.players.find((item) => item.country === code);
+    return player ? `${player.flag} ${player.name}` : "—";
+}
+
+function others() {
+    return data.players.filter((player) => !player.you)
+        .map((player) => [player.country, `${player.flag} ${player.name}`]);
+}
+
+function createForm() {
+    const themes = select(data.themes.map((item) => [item.code, item.title]));
+
+    return [
+        field("Режим", themes),
+        button("Создать партию", () => run(async () => {
+            update(await post("/create", { theme: themes.value }));
+        }))
+    ];
+}
+
 function countryForm() {
-    const countries = select(reference.countries.map((item) =>
-        [item.code, `${item.flag} ${item.name}`]));
+    const setting = data.setting;
+    const roles = select(Object.entries(setting.roles).map(([code, item]) =>
+        [code, `${item.flag} ${item.name}`]));
     const name = el("input", "coop-input");
-    name.placeholder = "Название своей страны";
+    name.placeholder = "Своё название";
     name.maxLength = 30;
 
     const info = el("p", "sheet-line");
     const describe = () => {
-        const item = reference.countries.find(({ code }) => code === countries.value);
-        name.hidden = item.code !== "custom";
-        info.textContent = `Глава: ${item.head}. ` +
-            Object.entries(item.offices)
-                .map(([key, value]) => `${reference.sections[key]}: ${value}`)
-                .join(". ");
+        const item = setting.roles[roles.value];
+        name.hidden = roles.value !== "custom";
+        info.textContent = Object.entries(item.offices)
+            .map(([key, value]) => `${setting.sections[key]}: ${value}`).join(". ") +
+            ". " + Object.entries(item.stats)
+                .map(([key, value]) => `${setting.stats[key]} ${value}`).join(", ");
     };
-    countries.addEventListener("change", describe);
-    if (data.me) countries.value = data.me.country;
+    roles.addEventListener("change", describe);
+    if (data.me) roles.value = data.me.country;
     describe();
 
-    return [field("Твоя страна", countries), name, info,
-        button(data.me ? "Сменить страну" : "Занять страну", () => run(async () => {
-            update(await post("/country", { country: countries.value, name: name.value }));
+    return [field(setting.role_word, roles), name, info,
+        button(data.me ? "Сменить сторону" : "Занять сторону", () => run(async () => {
+            update(await post("/country", { country: roles.value, name: name.value }));
         }))];
 }
 
 function ordersForm() {
-    const mine = reference.countries.find(({ code }) => code === data.me.country);
+    const setting = data.setting;
+    const mine = setting.roles[data.me.country];
+    const saved = data.me.orders;
     const inputs = {};
 
-    const nodes = Object.entries(reference.sections).map(([key, title]) => {
+    const nodes = Object.entries(setting.sections).map(([key, title]) => {
         inputs[key] = area(800, `Приказ: ${mine.offices[key]}`);
-        inputs[key].value = data.me.orders[key] || "";
+        inputs[key].value = saved[key] || "";
         return block(title, key === "army", inputs[key]);
     });
 
-    const statement = area(500, "Увидят все игроки после расчёта хода");
-    statement.value = data.me.orders.statement || "";
+    const counts = {};
+    const production = Object.entries(setting.units).map(([code, unit]) => {
+        counts[code] = el("input", "coop-input");
+        counts[code].type = "number";
+        counts[code].min = "0";
+        counts[code].max = "10";
+        counts[code].value = String(saved.build?.[code] || 0);
+        return field(`${unit.name}: цена ${unit.cost}, ходов ${unit.turns}, сила ${unit.power}`,
+            counts[code]);
+    });
 
-    const target = select([["", "Не вести разведку"],
-        ...data.players.filter((player) => !player.you)
-            .map((player) => [player.country, `${player.flag} ${player.name}`])]);
-    target.value = data.me.orders.target || "";
+    const region = select([["", "Не наступать"],
+        ...Object.entries(setting.regions)
+            .filter(([code]) => data.world.regions[code] !== data.me.country)
+            .map(([code, title]) => {
+                const owner = data.world.regions[code];
+                return [code, `${title} (${owner ? roleName(owner) : "ничья"})`];
+            })]);
+    region.value = saved.attack?.region || "";
+
+    const force = select([["1", "Четверть сил"], ["2", "Половина сил"], ["3", "Все силы"]]);
+    force.value = String(saved.attack?.force || 2);
+
+    const statement = area(500, "Увидят все игроки после расчёта хода");
+    statement.value = saved.statement || "";
+
+    const target = select([["", "Не вести разведку"], ...others()]);
+    target.value = saved.target || "";
 
     return [
         el("h3", "", `Приказы на ход ${data.turn}`),
         ...nodes,
+        block("🏭 Производство", false, ...production),
+        field(`⚔️ ${setting.attack}`, region),
+        field("Какими силами", force),
         field("🕵️ Цель разведки", target),
         field("📢 Публичное заявление", statement),
         button("Отдать приказы", () => run(async () => {
             const orders = {};
             for (const [key, input] of Object.entries(inputs)) orders[key] = input.value;
 
+            const build = {};
+            for (const [code, input] of Object.entries(counts)) {
+                build[code] = Math.max(0, Math.min(10, Math.trunc(Number(input.value) || 0)));
+            }
+
             update(await post("/orders", {
-                turn: data.turn, orders, statement: statement.value, target: target.value
+                turn: data.turn, orders, build,
+                statement: statement.value, target: target.value,
+                attack: region.value, force: Number(force.value)
             }));
             showToast("Приказы приняты. Их видишь только ты.", "success");
         }))
     ];
+}
+
+function diplomacy(action, country = "", kind = "") {
+    return run(async () => {
+        update(await post("/diplomacy", { action, country, kind }));
+        showToast("Принято", "success");
+    });
+}
+
+function diplomacyForm() {
+    const side = select(others());
+    const treaty = select(Object.entries(TREATIES));
+    const project = select(Object.entries(RESOLUTIONS));
+
+    return block("🤝 Договоры, санкции, совет", false,
+        field("Сторона", side),
+        field("Договор", treaty),
+        button("Предложить договор", () => diplomacy("propose", side.value, treaty.value)),
+        button("Ввести санкции", () => diplomacy("sanction", side.value)),
+        button("Снять санкции", () => diplomacy("unsanction", side.value)),
+        field(`Проект: ${data.setting.council}`, project),
+        button("Вынести на голосование", () => diplomacy("resolution", side.value, project.value)));
+}
+
+// Карта, договоры и голосование обновляются при каждом опросе.
+function worldBlocks() {
+    const { setting, world, me } = data;
+    if (!world) return [];
+
+    const map = el("div", "war-map");
+
+    for (const [code, title] of Object.entries(setting.regions)) {
+        const owner = world.regions[code];
+        const cell = el("div", `war-region${owner && owner === me?.country ? " is-mine" : ""}` +
+            (owner ? " is-taken" : ""));
+        cell.append(el("strong", "", title), el("span", "", owner ? roleName(owner) : "ничья земля"));
+        map.append(cell);
+    }
+
+    const nodes = [block("🗺 Карта фронта", true, map)];
+    if (!me) return nodes;
+
+    const lines = [];
+    const partner = (pair) => pair.sides.find((code) => code !== me.country);
+
+    for (const item of world.treaties) {
+        const row = el("div", "sheet-row");
+        row.append(el("span", "", `✅ ${TREATIES[item.kind]}: ${roleName(partner(item))}`),
+            button("Расторгнуть", () => diplomacy("cancel", partner(item), item.kind)));
+        lines.push(row);
+    }
+
+    for (const item of world.offers) {
+        const [from, to] = item.sides;
+
+        if (to === me.country) {
+            const row = el("div", "sheet-actions");
+            row.append(el("span", "", `📨 ${roleName(from)} предлагает: ${TREATIES[item.kind]}`),
+                button("Принять", () => diplomacy("accept", from, item.kind)),
+                button("Отклонить", () => diplomacy("reject", from, item.kind)));
+            lines.push(row);
+        } else {
+            lines.push(el("p", "sheet-line", `⏳ Ждём ответа: ${roleName(to)}, ${TREATIES[item.kind]}`));
+        }
+    }
+
+    for (const [from, to] of world.sanctions) {
+        lines.push(el("p", "sheet-line", `🚫 ${roleName(from)} ввели санкции против ${roleName(to)}`));
+    }
+
+    if (world.ceasefire_until >= data.turn) {
+        lines.push(el("p", "sheet-line", `🕊 Перемирие до хода ${world.ceasefire_until} включительно`));
+    }
+
+    if (world.resolution) {
+        const { kind, target, author, votes } = world.resolution;
+        const mine = votes[me.country];
+        const actions = el("div", "sheet-actions");
+        actions.append(el("strong", "",
+            `🏛 ${setting.council}: ${RESOLUTIONS[kind]} — ${roleName(target)} (внёс ${roleName(author)})`),
+        el("span", "", mine ? `Твой голос: ${{ yes: "за", no: "против", abstain: "воздержался" }[mine]}`
+            : "Ты ещё не голосовал"),
+        button("За", () => diplomacy("vote", "", "yes")),
+        button("Против", () => diplomacy("vote", "", "no")),
+        button("Воздержаться", () => diplomacy("vote", "", "abstain")));
+        lines.push(actions);
+    }
+
+    if (lines.length) nodes.push(block("📋 Действующее", true, ...lines));
+
+    const units = Object.entries(me.state.units || {})
+        .map(([code, count]) => `${setting.units[code]?.name || code} ×${count}`);
+    const queue = (me.state.queue || [])
+        .map((item) => `${setting.units[item.unit]?.name} ×${item.count} к ходу ${item.ready}`);
+
+    nodes.unshift(el("p", "war-stats",
+        `${setting.money}: ${me.state.funds} (доход ${me.income >= 0 ? "+" : ""}${me.income}) · ` +
+        `Силы: ${units.join(", ") || "нет"}` +
+        (queue.length ? ` · Готовится: ${queue.join(", ")}` : "")));
+
+    return nodes;
 }
 
 function dispatchForm() {
@@ -203,7 +367,7 @@ function roomControls() {
 
 // Формы строятся заново только при смене этапа, чтобы не стирать набранное.
 function renderForms() {
-    const key = [data.status, data.turn, data.me?.country,
+    const key = [data.status, data.turn, data.me?.country, JSON.stringify(data.world?.regions),
         data.players.map((player) => player.country).join()].join("|");
     if (key === formKey) return;
     formKey = key;
@@ -211,8 +375,9 @@ function renderForms() {
     const forms = dialog.querySelector(".war-forms");
     const nodes = [];
 
-    if (data.status === "none" && !data.is_owner) {
-        nodes.push(el("p", "sheet-line", "Жди: владелец комнаты создаёт партию."));
+    if (data.status === "none") {
+        nodes.push(...(data.is_owner ? createForm()
+            : [el("p", "sheet-line", "Жди: владелец комнаты создаёт партию.")]));
     } else if (data.status !== "active" || !data.me) {
         nodes.push(...countryForm());
 
@@ -222,7 +387,7 @@ function renderForms() {
             })));
         }
     } else {
-        nodes.push(...ordersForm(), dispatchForm());
+        nodes.push(...ordersForm(), diplomacyForm(), dispatchForm());
 
         if (data.is_owner) {
             nodes.push(button("Рассчитать ход сейчас", () => run(async () => {
@@ -237,7 +402,8 @@ function renderForms() {
 function renderState() {
     const state = dialog.querySelector(".war-state");
     const nodes = [
-        el("h2", "", `🌍 ${data.title}`),
+        el("h2", "", data.title),
+        el("p", "sheet-line", data.setting?.title || ""),
         el("p", "sheet-line", data.status === "active"
             ? `Ход ${data.turn}${data.game_date ? ` · ${data.game_date}` : ""}${data.resolving ? " · мастер считает…" : ""}`
             : "Подготовка партии"),
@@ -247,9 +413,11 @@ function renderState() {
     ];
 
     if (data.me) {
-        nodes.push(el("p", "war-stats", Object.entries(STAT_TITLES)
+        nodes.push(el("p", "war-stats", Object.entries(data.setting.stats)
             .map(([key, title]) => `${title} ${data.me.state[key]}`).join(" · ")));
     }
+
+    nodes.push(...worldBlocks());
 
     if (data.scenario) {
         nodes.push(block("📜 Вводная", !data.history.length,
@@ -301,7 +469,6 @@ function ensureDialog() {
 
 export async function openWar(storyId) {
     ensureDialog();
-    reference ||= await api.get("/api/war/countries");
     data = { story_id: storyId };
     const fresh = await api.get(path());
 

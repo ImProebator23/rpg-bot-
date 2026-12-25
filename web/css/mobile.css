@@ -1128,3 +1128,12 @@
 .war-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .war-field .coop-input { margin: 0; }
 .war-stats { font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+/* Карта фронта */
+.war-map { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.war-region {
+    display: flex; flex-direction: column; gap: 2px; padding: 8px;
+    border: 1px dashed var(--border); border-radius: var(--radius-md); font-size: 12px;
+}
+.war-region.is-taken { border-style: solid; background: var(--surface-hover); }
+.war-region.is-mine { border-color: var(--accent); background: var(--accent-soft); }

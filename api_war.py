@@ -13,7 +13,6 @@ from api_core import (
     validate_query_fields,
 )
 from api_game_data import require_game_features
-from war_data import COUNTRIES, SECTION_TITLES
 
 war_api = Blueprint("war_api", __name__, url_prefix="/api/war")
 
@@ -37,23 +36,31 @@ def body(**kinds):
     return data
 
 
-@war_api.get("/countries")
-@protected()
-def countries_route():
-    validate_query_fields()
-
-    return api_response({
-        "countries": [
-            {"code": code, **info} for code, info in COUNTRIES.items()
-        ],
-        "sections": SECTION_TITLES,
-    })
-
-
 @war_api.get("/<story_id>")
 @protected()
 def view_route(story_id):
     return api_response(strategy.view(*request_ids(story_id)))
+
+
+@war_api.post("/<story_id>/create")
+@protected()
+def create_route(story_id):
+    user_id, story = request_ids(story_id)
+    strategy.create(user_id, story, body(theme=str)["theme"])
+
+    return api_response(strategy.view(user_id, story))
+
+
+@war_api.post("/<story_id>/diplomacy")
+@protected()
+def diplomacy_route(story_id):
+    user_id, story = request_ids(story_id)
+    data = body(action=str, country=str, kind=str)
+    strategy.diplomacy(
+        user_id, story, data["action"], data["country"], data["kind"]
+    )
+
+    return api_response(strategy.view(user_id, story))
 
 
 @war_api.post("/<story_id>/country")
@@ -80,11 +87,15 @@ def start_route(story_id):
 @protected()
 def orders_route(story_id):
     user_id, story = request_ids(story_id)
-    data = body(turn=int, orders=dict, statement=str, target=str)
+    data = body(
+        turn=int, orders=dict, statement=str, target=str,
+        build=dict, attack=str, force=int,
+    )
 
     if strategy.submit_orders(
         user_id, story, data["turn"], data["orders"],
         data["statement"], data["target"],
+        data["build"], data["attack"], data["force"],
     ):
         strategy.resolve(user_id, story, data["turn"])
 
