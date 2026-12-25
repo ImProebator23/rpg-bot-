@@ -612,9 +612,9 @@ def spy_outcome(die, spy_state, target_state):
     return "nothing"
 
 
-def order_lines(orders):
+def order_lines(orders, theme):
     return [
-        f"{SECTION_TITLES[key]}: {orders[key]}"
+        f"{theme['sections'][key]}: {orders[key]}"
         for key in SECTIONS if orders.get(key)
     ]
 
@@ -637,7 +637,8 @@ def run_intel(story_id, turn, players, theme):
         )
         outcome = spy_outcome(die, spy["state"], target["state"])
         lines = order_lines(
-            target["orders"] if target["orders_turn"] == turn else {}
+            target["orders"] if target["orders_turn"] == turn else {},
+            theme,
         )
         head = f"🕵️ Разведка против: {target['name']} (D20 = {die})."
         mine = extra[spy["user_id"]]
@@ -819,7 +820,7 @@ def build_prompt(war, turn, players, news, dispatches, facts):
 
     for row in players:
         orders = row["orders"] if row["orders_turn"] == turn else {}
-        lines = order_lines(orders)
+        lines = order_lines(orders, THEMES[war['theme']])
 
         if orders.get("statement"):
             lines.append(f"Публичное заявление: {orders['statement']}")
