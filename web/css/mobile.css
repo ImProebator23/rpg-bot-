@@ -1154,3 +1154,67 @@
     .screen-login { padding: 0 10px; font-size: 13px; }
     .screen-login ~ a[href="#settings"] { display: none; }
 }
+
+/* Длинное название раздела переносится, а не обрезается («Администр…»). */
+@media (max-width: 860px) {
+    #page-heading {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        overflow-wrap: break-word;
+        font-size: clamp(13px, 4vw, 20px);
+        line-height: 1.2;
+    }
+}
+
+@media (max-width: 430px) {
+    .mobile-brand span:not(.icon):not(.brand-mark) { display: none; }
+}
+
+/* На самых узких экранах значок уступает место названию раздела. */
+@media (max-width: 370px) {
+    .topbar .mobile-brand { display: none; }
+}
+
+/* Страницы поверх игры. */
+.page-frame {
+    width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh;
+    margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--text);
+}
+.page-frame[open] { display: flex; flex-direction: column; }
+.page-frame-bar {
+    display: flex; align-items: center; gap: 12px;
+    padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+}
+.page-frame-bar .button { width: auto; }
+.page-frame iframe { flex: 1; width: 100%; border: 0; }
+
+/* Главное меню при входе. */
+.start-screen {
+    position: fixed; inset: 0; z-index: 500; overflow: hidden;
+    background: radial-gradient(circle at 70% 40%, #14203c, #05060d 75%); color: #eef0fb;
+}
+.start-screen[hidden] { display: none; }
+.start-globe { position: absolute; top: 0; right: -10%; width: 80%; height: 100%; }
+.start-menu {
+    position: relative; width: min(420px, 100%); height: 100%; overflow-y: auto;
+    padding: max(16px, env(safe-area-inset-top)) 14px 24px;
+    background: linear-gradient(90deg, rgba(8, 12, 24, .92), rgba(8, 12, 24, .72));
+}
+.start-menu h2 { margin: 4px 0 12px; }
+.start-item {
+    display: flex; align-items: center; gap: 12px; width: 100%; margin: 7px 0;
+    padding: 10px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+    background: rgba(30, 40, 64, .88); border: 1px solid rgba(140, 170, 220, .22); border-radius: 12px;
+}
+.start-item:hover, .start-item:focus-visible { border-color: #5eead4; }
+.start-icon { font-size: 22px; }
+.start-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.start-text small { color: #a9b4cf; }
+.start-arrow { color: #5eead4; font-size: 22px; }
+
+@media (max-width: 600px) {
+    .start-globe { right: -35%; width: 135%; opacity: .75; }
+    .start-menu { background: linear-gradient(90deg, rgba(8, 12, 24, .8), rgba(8, 12, 24, .35)); }
+    .start-item { background: rgba(30, 40, 64, .82); }
+}

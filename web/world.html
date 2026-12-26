@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Мир на карте — Путь</title>
+    <link rel="stylesheet" href="./css/pages.css">
+    <script type="module" src="./js/world.js"></script>
+</head>
+<body class="world">
+    <canvas id="globe" aria-label="Карта мира"></canvas>
+    <header class="world-bar">
+        <a href="./" data-back>← Назад</a>
+        <input id="search" type="search" list="names" maxlength="40" placeholder="🔎 Найти страну" aria-label="Поиск страны">
+        <datalist id="names"></datalist>
+    </header>
+    <aside id="panel" class="world-panel" hidden></aside>
+    <footer class="world-tools">
+        <button type="button" data-layer="countries" class="is-on">Страны</button>
+        <button type="button" data-layer="people">Население</button>
+        <button type="button" data-layer="gdp">Экономика</button>
+        <button type="button" id="depth"></button>
+        <button type="button" id="less" aria-label="Отдалить">−</button>
+        <button type="button" id="more" aria-label="Приблизить">+</button>
+        <p class="note">Карта Natural Earth: фактические границы наших дней, данные около 2019 года.</p>
+    </footer>
+</body>
+</html>

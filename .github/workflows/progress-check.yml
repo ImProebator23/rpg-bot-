@@ -40,6 +40,8 @@ on:
       - "constitution.py"
       - "build_library.py"
       - "library_test.py"
+      - "pages_test.py"
+      - "desktop/**"
       - "api_shop.py"
       - "shop.py"
       - "shop_test.py"
@@ -139,6 +141,7 @@ jobs:
           python realm_test.py
           python perks_test.py
           python library_test.py
+          python pages_test.py
           python realm_db_test.py
           python weblogin_test.py
           python staff_test.py

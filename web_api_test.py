@@ -97,6 +97,10 @@ class WebsiteAPITests(unittest.TestCase):
 
         self.addCleanup(self.context.close)
 
+        # Меню при входе проверяется отдельно и не должно закрывать страницу.
+        self.context.add_init_script(
+            "sessionStorage.setItem('path_rpg_v4_start', 'seen')"
+        )
         self.page = self.context.new_page()
         self.page.set_default_timeout(6000)
 

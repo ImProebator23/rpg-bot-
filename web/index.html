@@ -8,6 +8,7 @@
     <meta name="referrer" content="no-referrer">
     <title>Путь: Бесконечная RPG</title>
     <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="apple-touch-icon" href="./icon-192.png">
 
     <link rel="stylesheet" href="./css/themes.css">
     <link rel="stylesheet" href="./css/style.css">
@@ -602,6 +603,26 @@
                         <span>Магазин и награды</span>
                         <svg class="icon"><use href="#i-arrow"/></svg>
                     </button>
+                    <button type="button" class="menu-row" data-start>
+                        <span class="icon" aria-hidden="true">🌐</span>
+                        <span>Главное меню с глобусом</span>
+                        <svg class="icon"><use href="#i-arrow"/></svg>
+                    </button>
+                    <button type="button" class="menu-row" data-install>
+                        <span class="icon" aria-hidden="true">⬇️</span>
+                        <span>Установить на ПК или телефон</span>
+                        <svg class="icon"><use href="#i-arrow"/></svg>
+                    </button>
+                    <a class="menu-row" href="./world">
+                        <span class="icon" aria-hidden="true">🌍</span>
+                        <span>Мир на карте</span>
+                        <svg class="icon"><use href="#i-arrow"/></svg>
+                    </a>
+                    <a class="menu-row" href="./studio">
+                        <span class="icon" aria-hidden="true">🏛</span>
+                        <span>Конструктор конституций</span>
+                        <svg class="icon"><use href="#i-arrow"/></svg>
+                    </a>
                     <a class="menu-row" href="./library">
                         <span class="icon" aria-hidden="true">📖</span>
                         <span>Библиотека законов</span>
@@ -659,6 +680,12 @@
             <section class="page" id="page-settings" data-page="settings" hidden>
                 <div class="section-heading">
                     <h2>Настройки</h2>
+                </div>
+
+                <div class="panel settings-panel">
+                    <h3>Установка игры</h3>
+                    <p>Программы для компьютера и значок на телефоне.</p>
+                    <button type="button" class="button button-secondary" data-install>Установить игру</button>
                 </div>
 
                 <div class="panel settings-panel">

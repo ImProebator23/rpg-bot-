@@ -44,7 +44,8 @@ class LibraryTests(unittest.TestCase):
     def test_offline_pages_import_only_saved_modules(self):
         saved = read("sw.js")
 
-        for name in ("offline.js", "library.js", "offline-engine.js"):
+        for name in ("offline.js", "library.js", "offline-engine.js", "studio.js",
+                     "world.js", "page.js", "globe.js"):
             for module in re.findall(r'from "\./([^"]+)"', read("js", name)):
                 self.assertIn(f"./js/{module}", saved)
 

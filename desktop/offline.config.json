@@ -1,0 +1,9 @@
+{
+  "appId": "com.pathrpg.offline",
+  "productName": "PathRPG Offline",
+  "extraMetadata": { "main": "offline.js" },
+  "files": ["offline.js", "icon.png", "web/**/*"],
+  "directories": { "output": "dist-offline" },
+  "win": { "icon": "icon.png", "target": ["portable"] },
+  "portable": { "artifactName": "PathRPG-offline.exe" }
+}

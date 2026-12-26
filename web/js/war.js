@@ -589,6 +589,9 @@ function renderForms() {
     forms.replaceChildren(...nodes, roomControls());
 }
 
+// Точку в конце заголовка могли дописать уже после отрисовки.
+const titleKey = (node) => node.firstChild.textContent.replace(/\.$/, "");
+
 function renderState() {
     const state = dialog.querySelector(".war-state");
     const nodes = [
@@ -628,13 +631,13 @@ function renderState() {
 
     // Раскрытые игроком разделы остаются раскрытыми после обновления.
     const opened = new Map([...state.querySelectorAll("details")]
-        .map((node) => [node.firstChild.textContent, node.open]));
+        .map((node) => [titleKey(node), node.open]));
 
     const all = nodes.flatMap((node) => [node, ...node.querySelectorAll("details")]);
 
     for (const node of all) {
-        if (node.tagName === "DETAILS" && opened.has(node.firstChild.textContent)) {
-            node.open = opened.get(node.firstChild.textContent);
+        if (node.tagName === "DETAILS" && opened.has(titleKey(node))) {
+            node.open = opened.get(titleKey(node));
         }
     }
 

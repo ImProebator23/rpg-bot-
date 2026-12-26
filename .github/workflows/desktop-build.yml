@@ -5,11 +5,16 @@ on:
     branches: [rpg-v4]
     paths:
       - "desktop/**"
+      - "web/**"
       - ".github/workflows/desktop-build.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: desktop-build
+  cancel-in-progress: true
 
 jobs:
   windows:
@@ -28,6 +33,24 @@ jobs:
       - run: npm run build
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Build offline EXE
+        shell: bash
+        run: |
+          cp -r ../web ./web
+          npx electron-builder --win --publish never -c offline.config.json
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Publish downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist/PathRPG.exe PathRPG-online.exe
+          cp dist-offline/PathRPG-offline.exe PathRPG-offline.exe
+          gh release view desktop-latest >/dev/null 2>&1 || gh release create desktop-latest \
+            --target "$GITHUB_SHA" --title "Путь RPG для Windows" \
+            --notes "PathRPG-online.exe — игра с ИИ (нужен интернет). PathRPG-offline.exe — без интернета."
+          gh release upload desktop-latest PathRPG-online.exe PathRPG-offline.exe --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: PathRPG-exe

@@ -3,7 +3,7 @@
 /** Экран игры без интернета. */
 
 import { el } from "./ui.js";
-import { registerOffline } from "./pwa.js";
+import { startPage } from "./page.js";
 import { advise, begin, CHOICES, play } from "./offline-engine.js";
 
 const KEY = "path_rpg_v4_offline";
@@ -74,13 +74,16 @@ function fillGenres() {
 }
 
 function showStatus() {
-    byId("status").textContent = navigator.onLine === false
-        ? "Интернета нет — играем на устройстве."
-        : "Интернет есть: вернись в онлайн-игру, чтобы отвечал ИИ.";
+    // В программе для ПК без интернета страница открывается по адресу app:.
+    byId("status").textContent = window.location.protocol === "app:"
+        ? "Это версия игры без интернета."
+        : navigator.onLine === false
+            ? "Интернета нет — играем на устройстве."
+            : "Интернет есть: вернись в онлайн-игру, чтобы отвечал ИИ.";
 }
 
 async function start() {
-    registerOffline();
+    startPage();
     showStatus();
     window.addEventListener("online", showStatus);
     window.addEventListener("offline", showStatus);

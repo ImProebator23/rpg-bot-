@@ -374,9 +374,29 @@ def register_system_routes(app):
     def web_icon():
         return web_file("", "icon.svg")
 
+    @app.get("/icon-192.png")
+    def web_icon_small():
+        return web_file("", "icon-192.png")
+
+    @app.get("/icon-512.png")
+    def web_icon_large():
+        return web_file("", "icon-512.png")
+
     @app.get("/sw.js")
     def web_service_worker():
         return web_file("", "sw.js")
+
+    @app.get("/world.json")
+    def web_world_data():
+        return web_file("", "world.json")
+
+    @app.get("/world")
+    def web_world():
+        return web_file("", "world.html")
+
+    @app.get("/studio")
+    def web_studio():
+        return web_file("", "studio.html")
 
     @app.get("/library.json")
     def web_library_data():

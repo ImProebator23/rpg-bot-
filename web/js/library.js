@@ -3,7 +3,7 @@
 /** Библиотека: конституции по эпохам, уставы организаций и миры игры. */
 
 import { el } from "./ui.js";
-import { registerOffline } from "./pwa.js";
+import { startPage } from "./page.js";
 
 const byId = (id) => document.getElementById(id);
 let data = null;
@@ -88,7 +88,7 @@ function render() {
 }
 
 async function start() {
-    registerOffline();
+    startPage();
 
     try {
         const response = await fetch("./library.json");
@@ -98,6 +98,10 @@ async function start() {
         byId("list").replaceChildren(text("p", "Библиотека не загрузилась. Проверь интернет и обнови страницу."));
         return;
     }
+
+    const code = new URLSearchParams(window.location.search).get("country");
+    const country = data.countries.find((item) => item.code === code);
+    if (country) byId("search").value = country.name;
 
     for (const id of ["section", "year", "search"]) byId(id).addEventListener("input", render);
     render();

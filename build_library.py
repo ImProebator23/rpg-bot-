@@ -33,7 +33,7 @@ def chapters(items):
 def library():
     countries = [
         {
-            "name": name, "flag": flag, "url": url,
+            "code": code, "name": name, "flag": flag, "url": url,
             "periods": [
                 {
                     "from": p["from"], "to": p["to"], "title": p["title"],
@@ -42,7 +42,8 @@ def library():
                 for p in periods
             ],
         }
-        for name, flag, url, periods in realm_data.COUNTRIES.values()
+        for code, (name, flag, url, periods)
+        in realm_data.COUNTRIES.items()
     ]
     orgs = [
         {

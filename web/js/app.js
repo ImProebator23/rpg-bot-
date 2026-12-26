@@ -52,6 +52,10 @@ import { initializeShop } from "./shop.js";
 import { initializeRealm } from "./realm.js";
 import { initializeScene } from "./scene3d.js";
 import { registerOffline } from "./pwa.js";
+import { punctuate } from "./punctuate.js";
+import { initializeFrames } from "./frames.js";
+import { initializeInstall } from "./install.js";
+import { initializeStart } from "./start.js";
 
 const root = document.documentElement;
 
@@ -1079,6 +1083,10 @@ async function startApplication() {
     initializeRealm();
     initializeScene();
     registerOffline();
+    punctuate(document.body);
+    initializeFrames();
+    initializeInstall();
+    initializeStart();
     window.addEventListener("offline", () =>
         showToast("Нет интернета. В профиле есть «Игра без интернета».", "warning"));
     initializeAdmin();

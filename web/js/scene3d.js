@@ -5,7 +5,8 @@
  * Выключается в профиле и сам не запускается при «уменьшить движение».
  */
 
-const KEY = "path_rpg_v4_3d";
+import { depthOn, toggleDepth } from "./depth.js";
+
 const POINTS = 170;
 const FRAME_MS = 40;
 
@@ -14,14 +15,6 @@ let frame = 0;
 let previous = 0;
 let angle = 0;
 let points = [];
-
-function enabled() {
-    try {
-        return localStorage.getItem(KEY) !== "off";
-    } catch {
-        return true;
-    }
-}
 
 function calm() {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -79,16 +72,16 @@ function stop() {
 }
 
 function apply() {
-    const on = enabled() && !calm();
+    const on = depthOn() && !calm();
 
-    document.documentElement.dataset.depth = enabled() ? "on" : "off";
+    document.documentElement.dataset.depth = depthOn() ? "on" : "off";
     if (canvas) canvas.hidden = !on;
     stop();
     if (on && !document.hidden) frame = window.requestAnimationFrame(draw);
 }
 
 function label(button) {
-    if (button) button.textContent = enabled() ? "включены" : "выключены";
+    if (button) button.textContent = depthOn() ? "включены" : "выключены";
 }
 
 export function initializeScene() {
@@ -103,12 +96,13 @@ export function initializeScene() {
 
     const state = document.getElementById("profile-3d-state");
     label(state);
-    document.getElementById("profile-3d")?.addEventListener("click", () => {
-        try {
-            localStorage.setItem(KEY, enabled() ? "off" : "on");
-        } catch {
-            // Настройка не сохранится, но страница продолжит работать.
-        }
+    document.getElementById("profile-3d")?.addEventListener("click", toggleDepth);
+    window.addEventListener("rpg:depth", () => {
+        label(state);
+        apply();
+    });
+    // Настройку могли поменять на странице, открытой поверх игры.
+    window.addEventListener("storage", () => {
         label(state);
         apply();
     });

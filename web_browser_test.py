@@ -122,6 +122,10 @@ class WebsiteBrowserTests(unittest.TestCase):
         self.errors = []
         self.external_requests = []
 
+        # Меню при входе проверяется отдельно и не должно закрывать страницу.
+        self.context.add_init_script(
+            "sessionStorage.setItem('path_rpg_v4_start', 'seen')"
+        )
         self.page = self.context.new_page()
         self.page.set_default_timeout(5000)
 
@@ -239,7 +243,7 @@ class WebsiteBrowserTests(unittest.TestCase):
     def test_preview_status(self):
         self.assertEqual(
             self.page.locator("#connection-label").inner_text(),
-            "Режим предпросмотра"
+            "Режим предпросмотра."
         )
 
     def test_desktop_sidebar(self):

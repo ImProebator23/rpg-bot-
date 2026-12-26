@@ -5,11 +5,13 @@
  * Сохранённая копия нужна только без интернета. Ответы API не сохраняются.
  */
 
-const CACHE = "path-rpg-offline-v1";
+const CACHE = "path-rpg-offline-v2";
 const FILES = [
     "./offline", "./library", "./library.json", "./css/pages.css",
     "./js/offline.js", "./js/offline-engine.js", "./js/library.js",
-    "./js/ui.js", "./js/pwa.js", "./icon.svg"
+    "./js/ui.js", "./js/pwa.js", "./js/page.js", "./js/punctuate.js", "./icon.svg",
+    "./studio", "./js/studio.js", "./world", "./world.json", "./js/world.js",
+    "./js/globe.js", "./js/depth.js", "./icon-192.png", "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
