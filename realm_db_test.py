@@ -46,7 +46,7 @@ def tearDownModule():
 
 class RealmDatabaseTests(unittest.TestCase):
     def test_state_is_saved_and_private(self):
-        owner, stranger = 970000001, 970000002
+        owner, stranger = 986000001, 986000002
         realm.ensure_schema()
 
         with db() as conn:
