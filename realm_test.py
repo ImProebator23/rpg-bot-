@@ -154,6 +154,7 @@ class RealmTests(unittest.TestCase):
         realm.found(data, die(1), "Клуб один", next(iter(realm.war_orgs.BONUSES)), "Цель", False)
         realm.amend(data, die(20), "o:own1:1", "Особая цель клуба", "")
         realm.act(data, die(20), "org_dissolve", "", "own1")
+        data["sides"]["ru"]["state"]["funds"] = 500
         realm.found(data, die(1), "Клуб два", next(iter(realm.war_orgs.BONUSES)), "Цель", False)
 
         self.assertNotIn("o:own1:1", data["texts"])
