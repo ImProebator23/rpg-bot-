@@ -24,6 +24,7 @@ def verify_environment():
 
 verify_environment()
 
+import perks
 import shop
 import telegram_bot
 
@@ -107,6 +108,35 @@ class ShopTests(unittest.TestCase):
             self.assertEqual(shop.catalog(self.user)["bonus"], 10)
 
         self.assertTrue(self.owned("theme_blood"))
+
+    def test_elite_is_only_for_stars(self):
+        with patch.object(
+            shop.progress, "referral_summary", return_value={"points": 999}
+        ):
+            with self.assertRaises(StoryError):
+                shop.redeem(self.user, "vip_pass")
+
+    def test_vip_and_owner_limits(self):
+        self.assertEqual(perks.daily_limit(self.user, 50), 50)
+        shop.record_payment(
+            self.user, f"vip_pass:{self.user}", f"v{self.user}", 250
+        )
+        self.assertEqual(perks.daily_limit(self.user, 50), 80)
+        perks.set_limit(self.user, 5)
+        self.assertEqual(perks.daily_limit(self.user, 50), 5)
+        perks.set_limit(self.user, None)
+        self.assertEqual(perks.daily_limit(self.user, 50), 80)
+
+    def test_daily_reward_once_and_grant(self):
+        self.assertEqual(shop.claim_daily(self.user), shop.DAILY_FIRST)
+
+        with self.assertRaises(StoryError):
+            shop.claim_daily(self.user)
+
+        self.assertTrue(shop.grant(self.user, 100))
+        catalog = shop.catalog(self.user)
+        self.assertEqual(catalog["bonus"], 100 + shop.DAILY_FIRST)
+        self.assertTrue(catalog["daily"]["claimed"])
 
     def test_successful_payment_message(self):
         message = {

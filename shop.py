@@ -4,6 +4,8 @@ import os
 import threading
 import uuid
 
+from datetime import datetime, timedelta, timezone
+
 import progress
 from database import db
 from stories import StoryError
@@ -13,6 +15,20 @@ ITEMS = {
     "theme_blood": ("theme", "Тема «Багровая луна»", "STARS_PRICE_THEME", 50),
     "hero_mage": ("hero", "Герой: изгнанный архимаг", "STARS_PRICE_HERO", 30),
     "hero_agent": ("hero", "Герой: агент без памяти", "STARS_PRICE_HERO", 30),
+    "vip_pass": ("vip", "VIP: +30 ходов ИИ в день", "STARS_PRICE_VIP", 250),
+    "elite_state": (
+        "perk", "Элита власти: казна +200, показатели +10",
+        "STARS_PRICE_ELITE", 200,
+    ),
+    "theme_royal": ("theme", "Тема «Императорская»", "STARS_PRICE_ROYAL", 150),
+    "theme_neon": ("theme", "Тема «Неон»", "STARS_PRICE_NEON", 150),
+    "hero_emperor": (
+        "hero", "Герой: наследник престола", "STARS_PRICE_ELITE_HERO", 100,
+    ),
+    "hero_captain": (
+        "hero", "Герой: капитан звёздного флота", "STARS_PRICE_ELITE_HERO",
+        100,
+    ),
 }
 
 SCHEMA = """
@@ -31,6 +47,25 @@ _schema_lock = threading.Lock()
 _schema_ready = False
 
 
+# Элита продаётся только за настоящие звёзды Telegram.
+ELITE = {
+    "vip_pass", "elite_state", "theme_royal", "theme_neon", "hero_emperor",
+    "hero_captain",
+}
+DAILY_FIRST = 2
+DAILY_MAX = 7
+
+GRANTS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS rpg_grants (
+        grant_id TEXT PRIMARY KEY,
+        user_id BIGINT NOT NULL
+            REFERENCES rpg_users(telegram_id) ON DELETE CASCADE,
+        amount INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+"""
+
+
 def ensure_schema():
     global _schema_ready
 
@@ -38,6 +73,7 @@ def ensure_schema():
         if not _schema_ready:
             with db() as conn:
                 conn.execute(SCHEMA)
+                conn.execute(GRANTS_SCHEMA)
 
             _schema_ready = True
 
@@ -80,7 +116,97 @@ def bonus_balance(conn, user_id, points):
         (user_id,),
     ).fetchone()["total"]
 
-    return max(0, points - int(spent))
+    granted = conn.execute(
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM rpg_grants "
+        "WHERE user_id = %s",
+        (user_id,),
+    ).fetchone()["total"]
+
+    return max(0, points + int(granted) - int(spent))
+
+
+def today():
+    return datetime.now(timezone.utc).date()
+
+
+def daily_state(conn, user_id):
+    """(получена ли награда сегодня, сколько дадут или дали)."""
+
+    rows = {
+        row["grant_id"]: row["amount"]
+        for row in conn.execute(
+            "SELECT grant_id, amount FROM rpg_grants "
+            "WHERE grant_id IN (%s, %s)",
+            (
+                f"daily:{user_id}:{today()}",
+                f"daily:{user_id}:{today() - timedelta(days=1)}",
+            ),
+        ).fetchall()
+    }
+    mine = rows.get(f"daily:{user_id}:{today()}")
+
+    if mine:
+        return True, mine
+
+    previous = rows.get(f"daily:{user_id}:{today() - timedelta(days=1)}")
+
+    return False, min(DAILY_MAX, previous + 1) if previous else DAILY_FIRST
+
+
+def claim_daily(user_id):
+    ensure_schema()
+
+    with db() as conn:
+        conn.execute(
+            "SELECT 1 FROM rpg_users WHERE telegram_id = %s FOR UPDATE",
+            (user_id,),
+        )
+        claimed, amount = daily_state(conn, user_id)
+
+        if claimed:
+            raise StoryError(
+                "ALREADY_CLAIMED", "Сегодня награда уже получена.", 409
+            )
+
+        conn.execute(
+            "INSERT INTO rpg_grants (grant_id, user_id, amount) "
+            "VALUES (%s, %s, %s)",
+            (f"daily:{user_id}:{today()}", user_id, amount),
+        )
+
+    return amount
+
+
+def grant(user_id, amount):
+    """Бонусные звёзды от владельца. False, если игрока нет."""
+
+    ensure_schema()
+
+    with db() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM rpg_users WHERE telegram_id = %s", (user_id,)
+        ).fetchone():
+            return False
+
+        conn.execute(
+            "INSERT INTO rpg_grants (grant_id, user_id, amount) "
+            "VALUES (%s, %s, %s)",
+            (f"admin:{uuid.uuid4().hex}", user_id, amount),
+        )
+
+    return True
+
+
+def owns(user_id, item):
+    """Для игровых бонусов: ошибка базы не ломает игру."""
+
+    try:
+        ensure_schema()
+
+        with db() as conn:
+            return item in owned_items(conn, user_id)
+    except Exception:
+        return False
 
 
 def catalog(user_id):
@@ -90,8 +216,10 @@ def catalog(user_id):
     with db() as conn:
         owned = owned_items(conn, user_id)
         balance = bonus_balance(conn, user_id, points)
+        claimed, reward = daily_state(conn, user_id)
 
     return {
+        "daily": {"claimed": claimed, "amount": reward},
         "stars_enabled": stars_enabled(),
         "bonus": balance,
         "items": [
@@ -101,6 +229,7 @@ def catalog(user_id):
                 "title": title,
                 "price": price(item),
                 "owned": item in owned,
+                "elite": item in ELITE,
             }
             for item, (kind, title, _, _) in ITEMS.items()
         ],
@@ -111,6 +240,12 @@ def redeem(user_id, item):
     """Покупка за бонусные звёзды, полученные за приглашения."""
 
     require_item(item)
+
+    if item in ELITE:
+        raise StoryError(
+            "STARS_ONLY", "Элитный товар продаётся только за ⭐.", 409
+        )
+
     ensure_schema()
     points = progress.referral_summary(user_id)["points"]
 

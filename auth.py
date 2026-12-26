@@ -30,6 +30,7 @@ from flask import g, has_request_context
 from psycopg.types.json import Jsonb
 
 import config
+import perks
 import staff
 
 from database import db
@@ -1920,10 +1921,11 @@ def get_user_limits(user_id):
             else config.MAX_ACTION_LENGTH
         ),
 
-        "daily_ai_limit": (
+        "daily_ai_limit": perks.daily_limit(
+            user_id,
             config.ADMIN_DAILY_AI_LIMIT
             if administrator
-            else config.USER_DAILY_AI_LIMIT
+            else config.USER_DAILY_AI_LIMIT,
         ),
 
         "max_savepoints": (

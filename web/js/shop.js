@@ -23,6 +23,18 @@ const HEROES = {
         description: "Мой герой — оперативник, потерявший память. Навыки остались, имя и задание — нет. " +
             "Кто-то очень не хочет, чтобы он вспомнил.",
         action: "Я открываю глаза в номере дешёвой гостиницы. На столе три паспорта и заряженный телефон."
+    },
+    hero_emperor: {
+        title: "Наследник престола",
+        description: "Мой герой — законный наследник огромной державы. Двор расколот на партии, " +
+            "казна пустеет, соседи проверяют границы.",
+        action: "Я вхожу в тронный зал в день коронации и замечаю, что половина совета не встала."
+    },
+    hero_captain: {
+        title: "Капитан звёздного флота",
+        description: "Мой герой — молодой капитан флагмана. Экипаж опытнее его, а приказы из штаба " +
+            "противоречат друг другу.",
+        action: "Я принимаю мостик, и в ту же минуту приходит сигнал бедствия из закрытого сектора."
     }
 };
 
@@ -107,12 +119,27 @@ function pay(item) {
 function render(data) {
     const body = dialog.querySelector(".sheet-body");
 
-    body.replaceChildren(el("p", "sheet-line", `Бонусные звёзды за приглашения: ${data.bonus}`));
+    const daily = button(data.daily.claimed
+        ? "🎁 Награда за сегодня получена"
+        : `🎁 Забрать награду дня: +${data.daily.amount}`,
+    () => run(async () => {
+        render(await api.post("/api/shop/daily", {}));
+        showToast("Награда получена", "success");
+    }), data.daily.claimed);
 
-    for (const item of data.items) {
+    body.replaceChildren(
+        el("p", "sheet-line", `Бонусные звёзды: ${data.bonus}`),
+        el("p", "sheet-line", "Заходи каждый день подряд: награда растёт с 2 до 7."),
+        daily,
+        el("p", "sheet-line", "👑 — элитные товары, только за Telegram Stars.")
+    );
+
+    const items = [...data.items].sort((a, b) => Number(b.elite) - Number(a.elite));
+
+    for (const item of items) {
         const row = el("div", "sheet-item");
         const actions = el("div", "sheet-actions");
-        row.append(el("strong", "", item.title));
+        row.append(el("strong", "", `${item.elite ? "👑 " : ""}${item.title}`));
 
         if (item.owned && item.kind === "theme") {
             const active = stored() === item.id;
@@ -120,15 +147,22 @@ function render(data) {
                 applyPremium(active ? "" : item.id);
                 render(data);
             }));
-        } else if (item.owned) {
+        } else if (item.owned && item.kind === "hero") {
             actions.append(button("Играть этим героем", () => playHero(item.id)));
+        } else if (item.owned) {
+            actions.append(el("span", "", item.kind === "vip"
+                ? "✅ Действует" : "✅ Действует при выборе стороны в разделе «Власть»"));
         } else {
-            actions.append(button(`За бонусы: ${item.price}`, () => run(async () => {
-                render(await api.post(`/api/shop/${item.id}/redeem`, {}));
-            }), data.bonus < item.price));
+            if (!item.elite) {
+                actions.append(button(`За бонусы: ${item.price}`, () => run(async () => {
+                    render(await api.post(`/api/shop/${item.id}/redeem`, {}));
+                }), data.bonus < item.price));
+            }
 
             if (data.stars_enabled) {
                 actions.append(button(`Купить за ${item.price} ⭐`, () => pay(item.id)));
+            } else if (item.elite) {
+                actions.append(el("span", "", `${item.price} ⭐ — оплата пока выключена`));
             }
         }
 

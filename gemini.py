@@ -8,6 +8,7 @@ from google import genai
 from google.genai import errors, types
 
 import config
+import groq
 import openrouter
 from prompts import build_game_prompt, build_system_prompt
 from scene import GameScene, SceneError
@@ -316,34 +317,40 @@ def extract_usage(response) -> tuple[int, int]:
 
 
 def generate_backup(system_prompt, game_prompt, started):
-    """Последняя попытка через OpenRouter. None, если не получилось."""
+    """Последняя попытка через запасные ИИ. None, если не получилось."""
 
-    result = openrouter.request_scene(
-        system_prompt + "\n\n" + WORLD_INSTRUCTIONS,
-        game_prompt,
-        get_scene_schema(),
-    )
+    for name, backup in (("groq", groq), ("openrouter", openrouter)):
+        if not backup.configured():
+            continue
 
-    if result is None:
-        return None
+        result = backup.request_scene(
+            system_prompt + "\n\n" + WORLD_INSTRUCTIONS,
+            game_prompt,
+            get_scene_schema(),
+        )
 
-    text, input_tokens, output_tokens = result
+        if result is None:
+            continue
 
-    try:
-        scene = parse_scene(text)
-    except SceneError:
-        logger.warning("OpenRouter returned an invalid scene")
-        return None
+        text, input_tokens, output_tokens = result
 
-    return GenerationResult(
-        scene=scene,
-        provider="openrouter",
-        model=openrouter.model_name()[:100],
-        input_tokens=max(0, input_tokens),
-        output_tokens=max(0, output_tokens),
-        duration_ms=int((time.monotonic() - started) * 1000),
-        attempts=1,
-    )
+        try:
+            scene = parse_scene(text)
+        except SceneError:
+            logger.warning("Backup provider %s: invalid scene", name)
+            continue
+
+        return GenerationResult(
+            scene=scene,
+            provider=name,
+            model=backup.model_name()[:100],
+            input_tokens=max(0, input_tokens),
+            output_tokens=max(0, output_tokens),
+            duration_ms=int((time.monotonic() - started) * 1000),
+            attempts=1,
+        )
+
+    return None
 
 
 def generate_scene(
@@ -475,7 +482,7 @@ def generate_scene(
                         raise
 
                     if current == models[-1]:
-                        if openrouter.configured():
+                        if groq.configured() or openrouter.configured():
                             backup_result = generate_backup(
                                 system_prompt, game_prompt, started
                             )

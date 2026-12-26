@@ -28,6 +28,16 @@ def catalog_route():
     return api_response(shop.catalog(request_user()))
 
 
+@shop_api.post("/daily")
+@protected()
+def daily_route():
+    user_id = request_user()
+    read_json_body(allowed_fields=set(), required_fields=set())
+    shop.claim_daily(user_id)
+
+    return api_response(shop.catalog(user_id))
+
+
 @shop_api.post("/<item>/redeem")
 @protected()
 def redeem_route(item):

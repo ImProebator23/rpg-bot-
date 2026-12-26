@@ -6,7 +6,9 @@ import os
 import auth
 import backup
 import config
+import groq
 import openrouter
+import perks
 import shop
 import staff
 from database import db
@@ -20,6 +22,9 @@ COMMANDS = {
     "log": "📜 Журнал действий",
     "gift": "🎁 Подарить товар",
     "diag": "🩺 Диагностика",
+    "stats": "📊 Сводка по игре",
+    "givestars": "⭐ Выдать бонусные звёзды",
+    "setlimit": "⚡ Личный лимит ИИ игроку",
     "backup": "💾 Копия базы сейчас",
 }
 
@@ -96,11 +101,44 @@ def diagnostics():
         "━━━━━━━━━━━━━━━━━━",
         f"База данных: {database}",
         f"Gemini: {mark(config.GEMINI_API_KEY)}",
+        f"Запасной ИИ (Groq): {mark(groq.configured())}",
         f"Запасной ИИ (OpenRouter): {mark(openrouter.configured())}",
         "Картинки Cloudflare: "
         + mark(os.getenv("CLOUDFLARE_API_TOKEN", "").strip()),
         f"Оплата Stars: {'включена' if shop.stars_enabled() else 'выключена'}",
     ])
+
+
+def number(value, top):
+    if not value.isascii() or not value.isdigit() or int(value) > top:
+        raise staff.StaffError(f"Нужно число от 0 до {top}.")
+
+    return int(value)
+
+
+def statistics():
+    shop.ensure_schema()
+    queries = (
+        ("Игроков", "SELECT COUNT(*) AS n FROM rpg_users"),
+        ("Новых за сутки", "SELECT COUNT(*) AS n FROM rpg_users "
+         "WHERE created_at > NOW() - INTERVAL '1 day'"),
+        ("Историй", "SELECT COUNT(*) AS n FROM rpg_stories "
+         "WHERE deleted_at IS NULL"),
+        ("Ходов всего", "SELECT COALESCE(SUM(total_turns), 0) AS n "
+         "FROM rpg_stories"),
+        ("Покупок за ⭐", "SELECT COUNT(*) AS n FROM rpg_purchases "
+         "WHERE stars > 0"),
+        ("Получено ⭐", "SELECT COALESCE(SUM(stars), 0) AS n "
+         "FROM rpg_purchases"),
+    )
+
+    with db() as conn:
+        lines = [
+            f"{title}: {conn.execute(sql).fetchone()['n']}"
+            for title, sql in queries
+        ]
+
+    return "\n".join(["📊 СВОДКА", "━━━━━━━━━━━━━━━━━━", *lines])
 
 
 def handle(bot, user, command, args):
@@ -177,6 +215,41 @@ def handle(bot, user, command, args):
 
         if command == "diag":
             return bot.send_message(uid, diagnostics(), back)
+
+        if command == "stats":
+            return bot.send_message(uid, statistics(), back)
+
+        if command == "givestars":
+            staff.require_owner(uid)
+
+            if len(args) != 2:
+                raise staff.StaffError("Формат: /givestars ID количество")
+
+            target, amount = target_id(args), number(args[1], 10000)
+
+            if not shop.grant(target, amount):
+                raise staff.StaffError("Игрок не найден.")
+
+            auth.log_admin_action(uid, "give_stars", target, {"n": amount})
+            notify(bot, target, f"⭐ Тебе начислено бонусных звёзд: {amount}")
+
+            return bot.send_message(uid, "✅ Начислено.", back)
+
+        if command == "setlimit":
+            staff.require_owner(uid)
+
+            if len(args) != 2:
+                raise staff.StaffError(
+                    "Формат: /setlimit ID число (или /setlimit ID off)"
+                )
+
+            target = target_id(args)
+            value = None if args[1] == "off" \
+                else number(args[1], perks.MAX_LIMIT)
+            perks.set_limit(target, value)
+            auth.log_admin_action(uid, "set_limit", target, {"n": value})
+
+            return bot.send_message(uid, "✅ Лимит изменён.", back)
 
         staff.require_owner(uid)
 

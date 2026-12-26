@@ -36,6 +36,16 @@ on:
       - "realm_test.py"
       - "realm_db_test.py"
       - "api_realm.py"
+      - "api_shop.py"
+      - "shop.py"
+      - "shop_test.py"
+      - "perks.py"
+      - "perks_test.py"
+      - "security.py"
+      - "groq.py"
+      - "gemini.py"
+      - "bot.py"
+      - "api_login.py"
       - "staff.py"
       - "bot_staff.py"
       - "staff_test.py"
@@ -123,6 +133,7 @@ jobs:
           python war_world_test.py
           python war_test.py
           python realm_test.py
+          python perks_test.py
           python realm_db_test.py
           python weblogin_test.py
           python staff_test.py

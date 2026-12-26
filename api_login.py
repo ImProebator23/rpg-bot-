@@ -1,5 +1,7 @@
 """API входа по коду для браузера и программы для ПК."""
 
+import logging
+
 from flask import Blueprint, request
 
 import weblogin
@@ -10,6 +12,7 @@ from api_core import (
     read_json_body,
 )
 
+logger = logging.getLogger(__name__)
 login_api = Blueprint("login_api", __name__, url_prefix="/api/login")
 
 
@@ -36,10 +39,28 @@ def login_route():
         except weblogin.LoginError as error:
             raise APIError(error.code, error.message, error.status) from error
 
+        notify_owner(token)
+
         return api_response({"token": token})
 
     except Exception as error:
         return handle_api_exception(error)
+
+
+def notify_owner(token):
+    """Сообщает игроку в Telegram о новом входе на сайте."""
+
+    try:
+        import telegram_bot
+
+        user = weblogin.authenticate(token, require_game_access=False)
+        telegram_bot.send_message(
+            user["telegram_id"],
+            "🔐 Выполнен вход на сайте игры по твоему коду.\n"
+            "Если это был не ты, отправь /logout.",
+        )
+    except Exception as error:
+        logger.warning("Уведомление о входе: %s", type(error).__name__)
 
 
 def register_login_routes(app):

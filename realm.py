@@ -10,6 +10,7 @@ import re
 
 import progress
 import realm_data
+import shop
 import war_orgs
 import war_reforms
 import war_world
@@ -576,10 +577,25 @@ def setup(user_id, story_id, setting, year, era, country, name):
     ensure_schema()
     data = build(setting, year, era, country, name)
 
+    if shop.owns(user_id, "elite_state"):
+        empower(data)
+
     with db() as conn:
         story = require_story(conn, user_id, story_id)
         data["story_turns"] = story["total_turns"]
         save(conn, story_id, data)
+
+
+def empower(data):
+    """Покупка «Элита власти»."""
+
+    state = data["sides"][data["country"]]["state"]
+    state["funds"] += 200
+
+    for key in STATS:
+        state[key] = min(100, state[key] + 10)
+
+    add_log(data, ["👑 Элита власти: казна и показатели усилены."])
 
 
 def view(user_id, story_id):

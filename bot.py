@@ -18,6 +18,8 @@ from waitress import serve
 from werkzeug.exceptions import HTTPException
 
 import config
+import security
+from api_login import client_address
 
 from database import (
     cleanup_expired_records,
@@ -248,6 +250,18 @@ def configure_request_handlers(app):
             if not DATABASE_READY.is_set():
                 return jsonify({"ok": False}), 503
 
+        if (
+            request.path.startswith("/api/")
+            and request.path != "/api/health"
+            and request.method != "OPTIONS"
+            and not security.allow(client_address())
+        ):
+            return error_response(
+                "TOO_MANY_REQUESTS",
+                "Слишком много запросов. Подожди минуту.",
+                429,
+            )
+
         # Запросы к игровому API разрешаются только
         # после успешной инициализации сервера.
 
@@ -272,6 +286,9 @@ def configure_request_handlers(app):
 
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains"
+        )
         response.headers["Referrer-Policy"] = "no-referrer"
 
         response.headers["Permissions-Policy"] = (
