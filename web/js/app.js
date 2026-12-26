@@ -49,6 +49,7 @@ import { initializeExtras } from "./extras.js";
 import { initializeSheet } from "./sheet.js";
 import { initializeCoop } from "./coop.js";
 import { initializeShop } from "./shop.js";
+import { initializeRealm } from "./realm.js";
 
 const root = document.documentElement;
 
@@ -1073,6 +1074,7 @@ async function startApplication() {
     initializeSheet();
     initializeCoop();
     initializeShop();
+    initializeRealm();
     initializeAdmin();
     initializeScreen();
 

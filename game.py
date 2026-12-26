@@ -8,6 +8,7 @@ import config
 import game_timeline
 import gemini
 import memory
+import realm
 import turns
 import usage
 import world_changes
@@ -616,6 +617,26 @@ def mark_failed_safely(
         )
 
 
+def with_realm(preparation, story_id, mode):
+    """Добавляет сводку государства, если она помещается в запрос."""
+
+    context = preparation["context"]
+    text = realm.summary(story_id)
+
+    if not text:
+        return context
+
+    extended = {**context, "realm": text}
+    size = len(build_game_prompt(
+        action=preparation["action"],
+        context=extended,
+        mode=mode,
+        previous_scene=preparation["previous_scene"],
+    ))
+
+    return extended if size <= config.AI_MAX_CONTEXT_CHARACTERS else context
+
+
 def play_turn(
     user_id: int,
     story_id,
@@ -682,7 +703,7 @@ def play_turn(
 
         result = gemini.generate_scene(
             action=preparation["action"],
-            context=preparation["context"],
+            context=with_realm(preparation, story_id, mode),
             mode=mode,
             previous_scene=preparation["previous_scene"],
             **settings,

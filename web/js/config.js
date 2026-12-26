@@ -81,7 +81,19 @@ export const CONFIG = Object.freeze({
         adventure: "Приключения",
         military: "Военный",
         medieval: "Средневековье",
-        space: "Космос"
+        space: "Космос",
+        western: "Дикий Запад",
+        pirates: "Пираты",
+        mythology: "Мифология",
+        superheroes: "Супергерои",
+        steampunk: "Стимпанк",
+        wuxia: "Боевые искусства",
+        spy: "Шпионский триллер",
+        crime: "Криминальная драма",
+        business: "Бизнес",
+        isekai: "Попаданцы",
+        ancient: "Античность",
+        zombie: "Зомби-апокалипсис"
     }),
 
     difficulties: Object.freeze({

@@ -62,6 +62,18 @@ GENRES = {
     "military",
     "medieval",
     "space",
+    "western",
+    "pirates",
+    "mythology",
+    "superheroes",
+    "steampunk",
+    "wuxia",
+    "spy",
+    "crime",
+    "business",
+    "isekai",
+    "ancient",
+    "zombie",
 }
 
 

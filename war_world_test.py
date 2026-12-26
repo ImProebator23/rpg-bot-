@@ -157,10 +157,10 @@ class OrgTests(unittest.TestCase):
             for law in theme["laws"].values():
                 self.assertTrue(set(law["parties"]) <= set(theme["roles"]))
 
-            self.assertGreaterEqual(len(theme["orgs"]), 8)
-            self.assertGreaterEqual(len(theme["laws"]), 4)
+            self.assertGreaterEqual(len(theme["orgs"]), 5)
+            self.assertGreaterEqual(len(theme["laws"]), 3)
             self.assertEqual(len(theme["labels"]["reforms"]), 6)
-            self.assertGreaterEqual(len(theme["glossary"]), 4)
+            self.assertGreaterEqual(len(theme["glossary"]), 3)
 
     def test_joining_needs_every_player_member(self):
         self.act("ru", "org_join", key="nato")

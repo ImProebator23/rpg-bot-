@@ -1,0 +1,824 @@
+"""Государство (или фракция) в обычной игре: один игрок, без напарников.
+
+Работает в любой истории и не зависит от ответов ИИ. Остальными сторонами
+управляет сервер; ИИ получает краткую сводку и учитывает её в сюжете.
+"""
+
+import json
+import logging
+import re
+
+import progress
+import realm_data
+import war_orgs
+import war_reforms
+import war_world
+from database import db
+from stories import StoryError, require_story
+from war_data import GENRE_THEMES, STATS, THEMES
+
+logger = logging.getLogger(__name__)
+
+SCHEMA = """
+    CREATE TABLE IF NOT EXISTS rpg_realms (
+        story_id UUID PRIMARY KEY
+            REFERENCES rpg_stories(id) ON DELETE CASCADE,
+        data TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+"""
+
+WORLD = "world"
+MAX_BILLS = 30
+MAX_STEPS = 3
+SUMMARY_LIMIT = 1600
+NPC_ORDER = ("ru", "us", "uk", "de", "fr", "cn", "jp", "tr", "it")
+HISTORY_ROLES = {
+    "ru": "russia", "de": "germany", "uk": "britain", "fr": "france",
+    "us": "usa", "jp": "japan", "tr": "ottoman", "cn": "china",
+}
+BILL_TYPES = {
+    "law": "Закон", "amendment": "Конституционная поправка",
+    "decree": "Указ",
+}
+AMENDMENT_COST = 25
+DEFAULT_GENRES = {"custom": WORLD}
+
+_ready = False
+
+
+def fail(code, message, status=409):
+    raise StoryError(code, message, status)
+
+
+def ensure_schema():
+    global _ready
+
+    if not _ready:
+        with db() as conn:
+            conn.execute(SCHEMA)
+
+        _ready = True
+
+
+def setting_for(genre):
+    """Какой набор подходит жанру истории."""
+
+    theme = GENRE_THEMES.get(genre)
+
+    if theme in ("politics", "history") or theme not in THEMES:
+        return WORLD
+
+    return theme
+
+
+def period_of(code, year):
+    for period in realm_data.COUNTRIES[code][3]:
+        if period["from"] <= year <= period["to"]:
+            return period
+
+    return None
+
+
+def guess_year(text):
+    match = re.search(r"(?<!\d)(1[0-9]{3}|20[0-9]{2})(?!\d)", text or "")
+
+    return int(match.group(1)) if match else None
+
+
+# ------------------------------------------------------------
+# Тема для эпохи или жанра
+# ------------------------------------------------------------
+
+def world_theme(year):
+    old = year < 1946
+    base = THEMES["history" if old else "politics"]
+    orgs = {}
+
+    for code, org in realm_data.WORLD_ORGS.items():
+        if not org["from"] <= year <= org["to"]:
+            continue
+
+        members = [
+            key for key, first, last in org["spans"] if first <= year <= last
+        ]
+        orgs[code] = {
+            "name": org["name"], "group": org["group"],
+            "bonus": org["bonus"], "about": org["about"],
+            "pact": org["pact"], "leave": org["leave"], "only": None,
+            "join": "open" if members == ["*"] else "vote",
+            "members": members,
+        }
+
+    laws = {
+        code: law for code, law in realm_data.WORLD_LAWS.items()
+        if law["from"] <= year <= law["to"]
+    }
+    veto = base["veto"] if year >= 1945 else ()
+
+    return {
+        **base, "orgs": orgs, "laws": laws, "veto": veto,
+        "council": (
+            "Совет Безопасности ООН" if year >= 1945
+            else "Лига Наций" if year >= 1920 else "Конгресс держав"
+        ),
+    }
+
+
+def theme_for(data):
+    if data["setting"] == WORLD:
+        return world_theme(data["year"])
+
+    return THEMES[data["setting"]]
+
+
+def eras_of(setting):
+    theme = THEMES[setting]
+
+    return theme.get("eras") or realm_data.ERAS.get(setting, ())
+
+
+def side_name(data, theme, code):
+    if code == data["country"] and data.get("name"):
+        return data["name"]
+
+    if data["setting"] == WORLD:
+        if code in realm_data.COUNTRIES:
+            period = period_of(code, data["year"])
+            return period["title"] if period \
+                else realm_data.COUNTRIES[code][0]
+
+        return "Своя страна"
+
+    return theme["roles"][code]["name"]
+
+
+def side_flag(data, theme, code):
+    if data["setting"] == WORLD:
+        return realm_data.COUNTRIES[code][1] \
+            if code in realm_data.COUNTRIES else "🏳️"
+
+    return theme["roles"][code]["flag"]
+
+
+def start_stats(data, theme, code):
+    if data["setting"] == WORLD:
+        roles = theme["roles"]
+        key = HISTORY_ROLES.get(code) if data["year"] < 1946 else code
+        role = roles.get(key)
+        stats = dict(role["stats"]) if role else {k: 55 for k in STATS}
+    else:
+        stats = dict(theme["roles"][code]["stats"])
+
+    return war_world.prepare_state(stats, theme)
+
+
+def choices(data):
+    """Стороны, доступные в выбранном наборе."""
+
+    if data["setting"] == WORLD:
+        return [
+            code for code in realm_data.COUNTRIES
+            if period_of(code, data["year"])
+        ] + ["custom"]
+
+    return list(THEMES[data["setting"]]["roles"])
+
+
+def build(setting, year, era, country, name):
+    """Новое состояние государства."""
+
+    if setting != WORLD and setting not in THEMES:
+        fail("UNKNOWN_SETTING", "Неизвестный набор.", 400)
+
+    data = {
+        "setting": setting, "year": 0, "era": 0, "country": country,
+        "name": " ".join(str(name).split())[:40], "period": 1,
+        "story_turns": 0, "bills": [], "log": [], "orders": {},
+    }
+
+    if setting == WORLD:
+        if type(year) is not int or not 1 <= year <= 2100:
+            fail("INVALID_YEAR", "Год: от 1 до 2100.", 400)
+
+        data["year"] = year
+    else:
+        eras = eras_of(setting)
+
+        if type(era) is not int or not 0 <= era < len(eras):
+            fail("INVALID_ERA", "Выбери эпоху.", 400)
+
+        data["era"] = era
+
+    available = choices(data)
+
+    if country not in available:
+        fail("UNKNOWN_COUNTRY", "Такой стороны в этой эпохе нет.", 400)
+
+    if country == "custom" and len(data["name"]) < 2:
+        fail("NAME_REQUIRED", "Придумай название.", 400)
+
+    if country != "custom":
+        data["name"] = ""
+
+    theme = theme_for(data)
+    order = NPC_ORDER if setting == WORLD else tuple(theme["roles"])
+    others = [
+        code for code in order
+        if code != country and code != "custom" and code in available
+    ][:4]
+    world = war_world.empty_world(theme)
+    sides = {}
+
+    for code in [country, *others]:
+        war_world.add_player(world, code)
+        sides[code] = {
+            "name": side_name(data, theme, code),
+            "state": start_stats(data, theme, code),
+        }
+
+    war_orgs.ensure(world, theme, sides)
+    data["world"] = world
+    data["sides"] = sides
+
+    return data
+
+
+# ------------------------------------------------------------
+# Действия
+# ------------------------------------------------------------
+
+def roller(user_id, story_id, data):
+    """Кубик зависит от периода: повторная попытка его не перебросит."""
+
+    return lambda key: progress.server_die(
+        user_id, f"realm:{story_id}:{key}", data["period"]
+    )
+
+
+def players_of(data):
+    return {
+        code: {
+            "name": side["name"], "state": side["state"],
+            "orders": data["orders"] if code == data["country"] else {},
+        }
+        for code, side in data["sides"].items()
+    }
+
+
+def add_log(data, lines):
+    data["log"] = (data["log"] + [line for line in lines if line])[-40:]
+
+
+def flush(data):
+    """Переносит новости мира в журнал."""
+
+    add_log(data, data["world"].get("bulletin", []))
+    data["world"]["bulletin"] = []
+
+
+def act(data, die, action, target, kind):
+    """Договоры, санкции, организации, реформы и суд."""
+
+    theme = theme_for(data)
+    world = data["world"]
+    players = players_of(data)
+    me = data["country"]
+    war_orgs.ensure(world, theme, players)
+
+    try:
+        if action in war_reforms.ACTIONS:
+            war_orgs.announce(world, war_reforms.act(
+                theme, players[me], action, kind, data["period"]
+            ))
+        elif action in war_orgs.ACTIONS:
+            war_orgs.act(world, theme, me, action, target, kind, players)
+            answer(data, theme, die, action, target, kind, players)
+        else:
+            war_world.diplomacy(
+                world, me, action, target, kind, players, data["period"]
+            )
+
+            if action == "propose":
+                respond(data, die, target, kind, players)
+            elif action == "sanction":
+                war_orgs.announce(
+                    world, f"🚫 Санкции против: {players[target]['name']}."
+                )
+    except (
+        war_world.RuleError, war_orgs.OrgError, war_reforms.ReformError
+    ) as error:
+        fail(error.code, error.message)
+
+    flush(data)
+
+
+def respond(data, die, target, kind, players):
+    """Ответ другой стороны на предложение договора."""
+
+    world = data["world"]
+    me = data["country"]
+    against = [me, target] in world["sanctions"]
+    roll = die(f"treaty:{target}:{kind}")
+    roll += (players[me]["state"]["prestige"] - 50) // 8
+    accepted = roll >= 9 and not against
+    offer = {"sides": [me, target], "kind": kind}
+
+    if offer in world["offers"]:
+        world["offers"].remove(offer)
+
+    if accepted:
+        world["treaties"].append(offer)
+
+    title = war_world.TREATIES[kind]
+    war_orgs.announce(
+        world,
+        f"{'✅' if accepted else '⛔'} {players[target]['name']} "
+        f"{'принимает' if accepted else 'отклоняет'}: {title}.",
+    )
+
+
+def answer(data, theme, die, action, target, kind, players):
+    """Другие стороны отвечают на заявку или иск сразу."""
+
+    world = data["world"]
+    me = data["country"]
+
+    if action == "org_join":
+        request = {"org": kind, "by": me}
+
+        if request not in world["applications"]:
+            return
+
+        world["applications"].remove(request)
+        org = war_orgs.catalogue(world, theme)[kind]
+        roll = die(f"entry:{kind}")
+        roll += (players[me]["state"]["prestige"] - 50) // 8
+
+        if roll >= war_orgs.ENTRY_ROLL:
+            war_orgs.admit(
+                world, kind, me, players[me]["name"], org["name"]
+            )
+        else:
+            war_orgs.announce(world, f"⛔ {org['name']}: в приёме отказано.")
+    elif action == "sue":
+        world["cases"].remove({"by": me, "against": target})
+        world["violations"].remove({"by": target, "against": me})
+
+        if die(f"court:{target}") >= 9:
+            fine = min(war_orgs.COURT_FINE, players[target]["state"]["funds"])
+            players[target]["state"]["funds"] -= fine
+            players[me]["state"]["funds"] += fine
+            war_orgs.shift(players[target], "prestige", -3)
+            war_orgs.announce(
+                world,
+                f"⚖️ {players[target]['name']} признаёт суд и платит {fine}.",
+            )
+        else:
+            war_orgs.shift(players[target], "prestige", -15)
+            war_orgs.announce(
+                world,
+                f"⚖️ {players[target]['name']} не признаёт суд: авторитет −15.",
+            )
+
+
+def found(data, die, title, bonus, about, pact):
+    theme = theme_for(data)
+    players = players_of(data)
+    war_orgs.ensure(data["world"], theme, players)
+
+    try:
+        war_orgs.create(
+            data["world"], theme, data["country"], title, bonus, about, pact,
+            players,
+        )
+    except war_orgs.OrgError as error:
+        fail(error.code, error.message)
+
+    key = next(
+        k for k, o in data["world"]["own"].items()
+        if o["name"] == " ".join(title.split())[:40]
+    )
+
+    for code, player in players.items():
+        if code != data["country"] and die(f"join:{key}:{code}") >= 14:
+            war_orgs.admit(
+                data["world"], key, code, player["name"],
+                data["world"]["own"][key]["name"],
+            )
+
+    flush(data)
+
+
+def bill(data, die, kind, title, text):
+    """Свой закон, поправка или указ."""
+
+    theme = theme_for(data)
+    title = " ".join(title.split())[:80]
+    text = " ".join(text.split())[:600]
+    state = data["sides"][data["country"]]["state"]
+
+    if kind not in BILL_TYPES:
+        fail("UNKNOWN_BILL", "Неизвестный вид акта.", 400)
+
+    if len(title) < 3:
+        fail("NAME_REQUIRED", "Название: минимум 3 знака.", 400)
+
+    if len(data["bills"]) >= MAX_BILLS:
+        fail("TOO_MANY", "Слишком много актов: сначала отмени лишние.")
+
+    if any(b["title"].lower() == title.lower() for b in data["bills"]):
+        fail("NAME_TAKEN", "Акт с таким названием уже есть.")
+
+    name = f"{BILL_TYPES[kind]} «{title}»"
+
+    if kind == "decree":
+        passed, result = True, "подписан"
+        war_reforms.shift(state, "stability", -3)
+    else:
+        if kind == "amendment":
+            if state.get("funds", 0) < AMENDMENT_COST:
+                fail("NO_FUNDS", f"Поправка стоит {AMENDMENT_COST}.")
+
+            state["funds"] -= AMENDMENT_COST
+
+        yes = war_reforms.share(state, die(f"bill:{title.lower()}"), "custom")
+        need = 60 if kind == "amendment" else 50
+        passed = yes > need
+        result = (
+            f"за {yes}% (нужно больше {need}%), "
+            f"{'принято' if passed else 'отклонено'}"
+        )
+
+        if passed and kind == "amendment":
+            war_reforms.shift(state, "prestige", 2)
+
+    if passed:
+        data["bills"].append(
+            {"type": kind, "title": title, "text": text,
+             "period": data["period"]}
+        )
+
+    add_log(data, [f"📜 {name}: {result}."])
+
+
+def repeal(data, title):
+    kept = [b for b in data["bills"] if b["title"] != title]
+
+    if len(kept) == len(data["bills"]):
+        fail("NOT_FOUND", "Такого акта нет.", 404)
+
+    data["bills"] = kept
+    war_reforms.shift(
+        data["sides"][data["country"]]["state"], "stability", -1
+    )
+    add_log(data, [f"🗑 Отменён акт «{title}»."])
+
+
+def set_orders(data, build_order, region, force):
+    theme = theme_for(data)
+    units = {
+        code: count for code, count in build_order.items()
+        if code in theme["units"] and type(count) is int
+        and 0 < count <= war_world.MAX_BUILD
+    }
+
+    if region and (
+        region not in theme["regions"] or force not in war_world.FORCE_SHARE
+    ):
+        fail("INVALID_ORDER", "Некорректный приказ.", 400)
+
+    data["orders"] = {"build": units}
+
+    if region:
+        data["orders"]["attack"] = {"region": region, "force": force}
+
+
+def step(data, die):
+    """Один период: деньги, производство, бои, голосования, реформы."""
+
+    theme = theme_for(data)
+    players = players_of(data)
+    me = data["country"]
+    mine = [k for k, v in data["world"]["regions"].items() if v == me]
+
+    # Изредка соседи нападают, если с ними нет договора.
+    for code, player in players.items():
+        if (
+            code != me and mine and die(f"raid:{code}") == 20
+            and not war_world.has_treaty(
+                data["world"], me, code, {"alliance", "nonaggression"}
+            )
+        ):
+            region = mine[die(f"where:{code}") % len(mine)]
+            player["orders"] = {"attack": {"region": region, "force": 1}}
+
+    events, notes = war_world.process(
+        data["world"], theme, data["period"], players, die
+    )
+    add_log(data, [f"— Период {data['period']} —", *events, *notes[me]])
+    data["orders"] = {}
+    data["period"] += 1
+
+
+# ------------------------------------------------------------
+# База
+# ------------------------------------------------------------
+
+def load(conn, story_id, lock=False):
+    row = conn.execute(
+        "SELECT data FROM rpg_realms WHERE story_id = %s"
+        + (" FOR UPDATE" if lock else ""),
+        (story_id,),
+    ).fetchone()
+
+    return json.loads(row["data"]) if row else None
+
+
+def save(conn, story_id, data):
+    conn.execute(
+        "INSERT INTO rpg_realms (story_id, data) VALUES (%s, %s) "
+        "ON CONFLICT (story_id) DO UPDATE SET data = EXCLUDED.data, "
+        "updated_at = NOW()",
+        (story_id, json.dumps(data, ensure_ascii=False)),
+    )
+
+
+def catch_up(data, user_id, story_id, total_turns):
+    """Время идёт вместе с ходами истории."""
+
+    behind = total_turns - data["story_turns"]
+
+    for _ in range(min(MAX_STEPS, max(0, behind))):
+        step(data, roller(user_id, story_id, data))
+
+    data["story_turns"] = total_turns
+
+
+def change(user_id, story_id, operation):
+    """Читает, меняет и сохраняет состояние одной транзакцией."""
+
+    ensure_schema()
+
+    with db() as conn:
+        story = require_story(conn, user_id, story_id)
+        data = load(conn, story_id, lock=True)
+
+        if not data:
+            fail("NO_REALM", "Сначала выбери эпоху и сторону.")
+
+        catch_up(data, user_id, story_id, story["total_turns"])
+        operation(data, roller(user_id, story_id, data))
+        save(conn, story_id, data)
+
+
+def setup(user_id, story_id, setting, year, era, country, name):
+    ensure_schema()
+    data = build(setting, year, era, country, name)
+
+    with db() as conn:
+        story = require_story(conn, user_id, story_id)
+        data["story_turns"] = story["total_turns"]
+        save(conn, story_id, data)
+
+
+def view(user_id, story_id):
+    ensure_schema()
+
+    with db() as conn:
+        story = require_story(conn, user_id, story_id)
+        data = load(conn, story_id, lock=True)
+
+        if data and data["story_turns"] != story["total_turns"]:
+            catch_up(data, user_id, story_id, story["total_turns"])
+            save(conn, story_id, data)
+
+    result = present(data) if data else {"configured": False}
+    result["options"] = options(story)
+
+    return result
+
+
+def options(story):
+    """Что можно выбрать при создании или смене эпохи."""
+
+    text = f"{story.get('title', '')} {story.get('description', '')}"
+    settings = [{"code": WORLD, "title": "🌍 Страны и история"}]
+
+    for code, theme in THEMES.items():
+        if code in ("politics", "history"):
+            continue
+
+        settings.append({
+            "code": code, "title": theme["title"],
+            "eras": [era[0] for era in eras_of(code)],
+            "sides": [
+                [key, f"{role['flag']} {role['name']}"]
+                for key, role in theme["roles"].items()
+            ],
+        })
+
+    return {
+        "setting": setting_for(story.get("genre")),
+        "year": guess_year(text) or realm_data.NOW,
+        "settings": settings,
+        "countries": [
+            {
+                "code": code, "flag": flag,
+                "periods": [
+                    [p["from"], p["to"], p["title"]] for p in periods
+                ],
+            }
+            for code, (_, flag, _, periods)
+            in realm_data.COUNTRIES.items()
+        ],
+    }
+
+
+def government(data, theme):
+    """Форма власти выбранной эпохи."""
+
+    if data["setting"] != WORLD:
+        name, order = eras_of(data["setting"])[data["era"]]
+
+        return {"era": name, "form": order}
+
+    code = data["country"]
+    result = {"era": f"{data['year']} год"}
+
+    if code in realm_data.COUNTRIES:
+        period = period_of(code, data["year"])
+        result.update({
+            key: period[key]
+            for key in ("title", "form", "head", "parliament", "law",
+                        "organs")
+        })
+        result["source"] = realm_data.COUNTRIES[code][2]
+
+        if code == "ru" and data["year"] >= 1993:
+            result["chapters"] = list(realm_data.CONSTITUTION_RF)
+
+    return result
+
+
+def present(data):
+    theme = theme_for(data)
+    world = data["world"]
+    me = data["country"]
+    state = data["sides"][me]["state"]
+    war_orgs.ensure(world, theme, data["sides"])
+
+    def name(code):
+        return f"{side_flag(data, theme, code)} {data['sides'][code]['name']}"
+
+    orgs = []
+
+    for key, org in war_orgs.catalogue(world, theme).items():
+        level = war_orgs.level(world, key)
+        orgs.append({
+            "code": key, "name": org["name"], "group": org["group"],
+            "about": org["about"], "bonus": war_orgs.BONUSES[org["bonus"]],
+            "pact": org["pact"], "level": level,
+            "cost": 40 * level if level < war_orgs.MAX_LEVEL else 0,
+            "joined": me in war_orgs.members(world, key),
+            "members": [
+                name(c) for c in war_orgs.members(world, key)
+                if c in data["sides"]
+            ],
+            "leave": org["leave"], "own": org.get("head") == me,
+        })
+
+    words = theme["labels"]
+
+    return {
+        "configured": True,
+        "setting": data["setting"],
+        "year": data["year"],
+        "era": data["era"],
+        "country": me,
+        "name": name(me),
+        "period": data["period"],
+        "labels": words,
+        "government": government(data, theme),
+        "stats": [[theme["stats"][key], state[key]] for key in STATS],
+        "money": theme["money"],
+        "funds": state["funds"],
+        "income": war_world.income(me, state, world, data["period"], theme),
+        "council": theme["council"],
+        "attack": theme["attack"],
+        "units": {
+            code: {**unit, "have": state["units"].get(code, 0)}
+            for code, unit in theme["units"].items()
+        },
+        "queue": [
+            [theme["units"][q["unit"]]["name"], q["count"], q["ready"]]
+            for q in state["queue"] if q["unit"] in theme["units"]
+        ],
+        "orders": data["orders"],
+        "regions": [
+            {
+                "code": code, "name": title,
+                "owner": name(world["regions"][code])
+                if world["regions"][code] in data["sides"] else "",
+                "mine": world["regions"][code] == me,
+            }
+            for code, title in theme["regions"].items()
+        ],
+        "sides": [[code, name(code)] for code in data["sides"] if code != me],
+        "treaties": [
+            [t["kind"], war_world.TREATIES[t["kind"]],
+             next(c for c in t["sides"] if c != me)]
+            for t in world["treaties"] if me in t["sides"]
+        ],
+        "sanctions": [t for s, t in world["sanctions"] if s == me],
+        "resolution": world["resolution"],
+        "orgs": orgs,
+        "laws": [
+            {
+                "code": key, "name": law["name"], "about": law["about"],
+                "signed": me in world["laws"].get(key, []),
+            }
+            for key, law in theme["laws"].items()
+        ],
+        "grounds": [
+            v["by"] for v in world["violations"]
+            if v["against"] == me and v["by"] in data["sides"]
+        ],
+        "bills": data["bills"],
+        "bill_types": BILL_TYPES,
+        "reforms": [
+            {
+                "code": code, "name": title,
+                "level": state.get("reforms", {}).get(code, 0),
+                "cost": war_reforms.cost(state, code),
+            }
+            for code, title in words["reforms"].items()
+        ],
+        "reform": state.get("reform"),
+        "referendum": state.get("referendum"),
+        "question_cost": war_reforms.QUESTION_COST,
+        "create_cost": war_orgs.CREATE_COST,
+        "bonuses": war_orgs.BONUSES,
+        "glossary": theme["glossary"],
+        "log": data["log"][-25:],
+    }
+
+
+def describe(data):
+    """Краткая сводка для ИИ-рассказчика."""
+
+    theme = theme_for(data)
+    world = data["world"]
+    me = data["country"]
+    state = data["sides"][me]["state"]
+    power = government(data, theme)
+    catalogue = war_orgs.catalogue(world, theme)
+    lines = [
+        f"Сторона игрока: {data['sides'][me]['name']}. "
+        f"Эпоха: {power['era']}. Порядок власти: {power['form']}.",
+    ]
+
+    if power.get("parliament"):
+        lines.append(
+            f"Глава: {power['head']}; законодатель: {power['parliament']}; "
+            f"основной закон: {power['law']}."
+        )
+
+    lines.append("Членство: " + (", ".join(
+        org["name"] for key, org in catalogue.items()
+        if me in war_orgs.members(world, key)
+    ) or "нет") + ".")
+    lines.append("Договоры: " + (", ".join(
+        f"{war_world.TREATIES[t['kind']]} с "
+        f"{data['sides'][next(c for c in t['sides'] if c != me)]['name']}"
+        for t in world["treaties"] if me in t["sides"]
+    ) or "нет") + ".")
+    lines.append(", ".join(
+        f"{theme['stats'][key]} {state[key]}" for key in STATS
+    ) + f"; {theme['money']} {state['funds']}.")
+
+    if data["bills"]:
+        lines.append("Свои акты: " + "; ".join(
+            f"{b['title']}: {b['text'][:100]}" for b in data["bills"][-6:]
+        ))
+
+    if data["log"]:
+        lines.append("Недавно: " + " ".join(data["log"][-6:]))
+
+    return "\n".join(lines)[:SUMMARY_LIMIT]
+
+
+def summary(story_id):
+    """Сводка для хода. Любая ошибка не должна мешать игре."""
+
+    try:
+        ensure_schema()
+
+        with db() as conn:
+            data = load(conn, story_id)
+
+        return describe(data) if data else ""
+    except Exception as error:
+        logger.warning("Сводка государства: %s", type(error).__name__)
+
+        return ""

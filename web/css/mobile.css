@@ -1053,7 +1053,8 @@
 
     html[data-page="chat"] .chat-input-row #chat-regenerate,
     html[data-page="chat"] .chat-input-row #chat-sheet,
-    html[data-page="chat"] .chat-input-row #chat-dice {
+    html[data-page="chat"] .chat-input-row #chat-dice,
+    html[data-page="chat"] .chat-input-row #chat-realm {
         flex: 1 1 0;
         display: flex;
         align-items: center;
@@ -1068,6 +1069,7 @@
     #chat-regenerate::after { content: "Заново"; }
     #chat-sheet::after { content: "Герой"; }
     #chat-dice:not(.is-active)::after { content: "Кубик"; }
+    #chat-realm::after { content: "Власть"; }
 }
 
 .message-meta { flex-wrap: wrap; justify-content: flex-start; gap: 6px; margin-top: 8px; }
@@ -1141,6 +1143,7 @@
 .war-region.is-mine { border-color: var(--accent); background: var(--accent-soft); }
 .war-dialog .sheet-row { flex-wrap: wrap; }
 .war-dialog .sheet-row .button { width: auto; white-space: nowrap; }
+.war-dialog .sheet-actions .button { width: auto; flex: 1 1 auto; }
 
 /* Полный экран и вход по коду */
 .screen-button { font-size: 18px; }

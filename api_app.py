@@ -3,6 +3,7 @@ from bot import create_app
 from api_coop import register_coop_routes
 from api_images import register_image_routes
 from api_login import register_login_routes
+from api_realm import register_realm_routes
 from api_progress import register_progress_routes
 from api_shop import register_shop_routes
 from api_war import register_war_routes
@@ -162,6 +163,7 @@ def create_api_app():
     register_shop_routes(app)
     register_war_routes(app)
     register_login_routes(app)
+    register_realm_routes(app)
     return app
 
 

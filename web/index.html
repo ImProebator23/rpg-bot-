@@ -332,6 +332,9 @@
                     <div class="form-grid">
                         <div class="field">
                             <label for="story-genre">Жанр</label>
+                            <input id="story-genre-search" type="search" maxlength="30"
+                                   class="coop-input" placeholder="🔎 Найти жанр"
+                                   aria-label="Поиск жанра">
                             <select id="story-genre">
                                 <option value="custom">Свободный сюжет</option>
                                 <option value="real_life">Реальная жизнь</option>
@@ -349,6 +352,18 @@
                                 <option value="military">Военный</option>
                                 <option value="medieval">Средневековье</option>
                                 <option value="space">Космос</option>
+                                <option value="western">Дикий Запад</option>
+                                <option value="pirates">Пираты</option>
+                                <option value="mythology">Мифология</option>
+                                <option value="superheroes">Супергерои</option>
+                                <option value="steampunk">Стимпанк</option>
+                                <option value="wuxia">Боевые искусства</option>
+                                <option value="spy">Шпионский триллер</option>
+                                <option value="crime">Криминальная драма</option>
+                                <option value="business">Бизнес</option>
+                                <option value="isekai">Попаданцы</option>
+                                <option value="ancient">Античность</option>
+                                <option value="zombie">Зомби-апокалипсис</option>
                             </select>
                         </div>
 
@@ -517,6 +532,11 @@
                         <button type="button" id="chat-dice"
                                 class="icon-button" aria-label="Проверка D20" title="Проверка D20" aria-pressed="false" disabled>
                             <span aria-hidden="true">🎲</span>
+                        </button>
+
+                        <button type="button" id="chat-realm"
+                                class="icon-button" aria-label="Государство" title="Государство" disabled>
+                            <span aria-hidden="true">🏛</span>
                         </button>
 
                         <textarea id="chat-input" rows="1" maxlength="2000"

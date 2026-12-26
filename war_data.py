@@ -1,5 +1,6 @@
 """Наборы совместной стратегии для каждого жанра."""
 
+import new_genres
 import war_genres
 import war_orgs
 
@@ -351,7 +352,75 @@ THEMES["history"].update(
 for _code, _extra in war_genres.GENRES.items():
     THEMES[_code].update(_extra)
 
+def _rows(text):
+    return [part.split("|") for part in text.split(";")]
+
+
+def _build(spec):
+    """Полная тема из краткого описания нового жанра."""
+
+    words = spec["words"].split("|")
+    orgs = {}
+
+    for number, (name, bonus, pact, about) in enumerate(_rows(spec["orgs"]), 1):
+        code = f"o{number}"
+        # По одной организации на фракцию, остальные открыты для всех.
+        members = f"f{number}" if number <= 4 else ""
+        orgs[code] = war_orgs._org(
+            code, name, "Объединения", bonus, members, about,
+            pact=pact == "1",
+        )[1]
+
+    laws = {
+        f"l{number}": war_orgs._law(
+            name, "f1 f2 f3 custom" if number < 3 else "f1 f2 f3 f4 custom",
+            about,
+        )
+        for number, (name, about) in enumerate(_rows(spec["laws"]), 1)
+    }
+    theme = _theme(
+        spec["title"], "Фракция",
+        ("Силы и защита", "Переговоры", "Разведка", "Деньги и дела",
+         "Порядок внутри"),
+        ("Сила", "Богатство", "Разведка", "Защита", "Порядок", "Репутация"),
+        spec["money"], spec["council"], spec["attack"],
+        ("Командир", "Посредник", "Глава разведки", "Казначей", "Распорядитель"),
+        spec["regions"].split("|"),
+        [
+            (f"u{number}", name, cost, turns, power)
+            for number, (name, (cost, turns, power)) in enumerate(zip(
+                spec["units"].split("|"),
+                ((30, 1, 10), (55, 1, 20), (90, 2, 32), (150, 3, 55)),
+            ), 1)
+        ],
+        {
+            f"f{number}": _role(name, flag, stats)
+            for number, (name, flag, stats) in enumerate(zip(
+                spec["factions"].split("|"), ("🔵", "🔴", "🟢", "🟡"),
+                ((70, 55, 55, 55, 60, 55), (60, 70, 55, 60, 50, 55),
+                 (50, 60, 70, 60, 55, 55), (75, 50, 60, 45, 55, 40)),
+            ), 1)
+        },
+        "Своя фракция",
+    )
+    theme["labels"] = war_genres._words(
+        *words, tuple(spec["reforms"].split("|"))
+    )
+    theme["orgs"] = orgs
+    theme["laws"] = laws
+    theme["glossary"] = tuple(
+        (name, about) for name, about in _rows(spec["laws"])
+    )
+    theme["eras"] = tuple(tuple(row) for row in _rows(spec["eras"]))
+
+    return theme
+
+
+for _code, _spec in new_genres.SPECS.items():
+    THEMES[_code] = _build(_spec)
+
 GENRE_THEMES = {
+    **{code: code for code in new_genres.SPECS},
     "real_life": "politics",
     "military": "politics",
     "historical": "history",

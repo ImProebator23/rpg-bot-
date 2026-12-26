@@ -31,6 +31,20 @@ export function initializeStoryCreation() {
 
     if (!createBtn) return;
 
+    const genreSearch = document.getElementById("story-genre-search");
+    const allGenres = genreSelect ? [...genreSelect.options] : [];
+
+    genreSearch?.addEventListener("input", () => {
+        const word = genreSearch.value.trim().toLowerCase();
+        const found = allGenres.filter((item) => item.textContent.toLowerCase().includes(word));
+        if (!found.length) return;
+
+        const before = genreSelect.value;
+        genreSelect.replaceChildren(...found);
+        genreSelect.value = found.some((item) => item.value === before) ? before : found[0].value;
+        genreSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
     const updateCounter = () => {
         if (actionInput && actionCount) {
             actionCount.textContent = `${actionInput.value.length} / 2000`;

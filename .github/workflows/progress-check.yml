@@ -30,6 +30,12 @@ on:
       - "war_reforms.py"
       - "war_world.py"
       - "war_world_test.py"
+      - "new_genres.py"
+      - "realm.py"
+      - "realm_data.py"
+      - "realm_test.py"
+      - "realm_db_test.py"
+      - "api_realm.py"
       - "staff.py"
       - "bot_staff.py"
       - "staff_test.py"
@@ -116,12 +122,14 @@ jobs:
           python shop_test.py
           python war_world_test.py
           python war_test.py
+          python realm_test.py
+          python realm_db_test.py
           python weblogin_test.py
           python staff_test.py
 
       - name: Check that every API module registers
         run: |
-          python -c "from api_app import create_api_app; rules = [r.rule for r in create_api_app().url_map.iter_rules()]; assert '/api/coop/join' in rules; assert '/api/referral' in rules; assert '/api/shop' in rules; assert '/api/war/<story_id>/create' in rules"
+          python -c "from api_app import create_api_app; rules = [r.rule for r in create_api_app().url_map.iter_rules()]; assert '/api/coop/join' in rules; assert '/api/referral' in rules; assert '/api/shop' in rules; assert '/api/war/<story_id>/create' in rules; assert '/api/realm/<story_id>/setup' in rules"
 
       - name: Run backup gateway and database copy tests
         run: |
