@@ -198,6 +198,8 @@ def handle(bot, user, command, args):
             return bot.send_message(uid, "\n".join(lines), back)
 
         if command == "gift":
+            staff.require_owner(uid)
+
             if len(args) != 2 or args[1] not in shop.ITEMS:
                 raise staff.StaffError(
                     "Формат: /gift ID товар\nТовары: " + ", ".join(shop.ITEMS)

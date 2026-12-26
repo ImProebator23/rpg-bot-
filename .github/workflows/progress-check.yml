@@ -36,6 +36,10 @@ on:
       - "realm_test.py"
       - "realm_db_test.py"
       - "api_realm.py"
+      - "advisors.py"
+      - "constitution.py"
+      - "build_library.py"
+      - "library_test.py"
       - "api_shop.py"
       - "shop.py"
       - "shop_test.py"
@@ -134,6 +138,7 @@ jobs:
           python war_test.py
           python realm_test.py
           python perks_test.py
+          python library_test.py
           python realm_db_test.py
           python weblogin_test.py
           python staff_test.py

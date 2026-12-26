@@ -50,6 +50,8 @@ import { initializeSheet } from "./sheet.js";
 import { initializeCoop } from "./coop.js";
 import { initializeShop } from "./shop.js";
 import { initializeRealm } from "./realm.js";
+import { initializeScene } from "./scene3d.js";
+import { registerOffline } from "./pwa.js";
 
 const root = document.documentElement;
 
@@ -1075,6 +1077,10 @@ async function startApplication() {
     initializeCoop();
     initializeShop();
     initializeRealm();
+    initializeScene();
+    registerOffline();
+    window.addEventListener("offline", () =>
+        showToast("Нет интернета. В профиле есть «Игра без интернета».", "warning"));
     initializeAdmin();
     initializeScreen();
 

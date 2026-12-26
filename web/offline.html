@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Игра без интернета — Путь</title>
+    <link rel="stylesheet" href="./css/pages.css">
+    <script type="module" src="./js/offline.js"></script>
+</head>
+<body>
+    <main>
+        <p><a href="./">← Онлайн-игра</a> · <a href="./library">Библиотека законов</a></p>
+        <h1>📴 Игра без интернета</h1>
+        <p id="status" class="note" role="status"></p>
+        <p class="note">Здесь отвечает встроенный рассказчик по сценариям, а не ИИ. Приключение хранится
+            только на этом устройстве и не переносится в онлайн-истории.</p>
+
+        <section id="start" hidden>
+            <label>Поиск жанра <input id="genre-search" type="search" maxlength="30" placeholder="🔎 пираты, космос…"></label>
+            <label>Жанр <select id="genre"></select></label>
+            <label>Имя героя <input id="hero" maxlength="30" placeholder="Как тебя зовут?"></label>
+            <button type="button" id="begin">Начать приключение</button>
+        </section>
+
+        <section id="game" hidden>
+            <p id="stats" class="note"></p>
+            <div id="story" aria-live="polite"></div>
+            <div id="choices" class="row"></div>
+            <label>Твоё действие <input id="action" maxlength="300" placeholder="Что ты сделаешь?"></label>
+            <div class="row">
+                <button type="button" id="send">Сделать</button>
+                <button type="button" id="advice">🧭 Советники</button>
+                <button type="button" id="restart">Новое приключение</button>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

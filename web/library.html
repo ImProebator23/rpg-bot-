@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Библиотека законов — Путь</title>
+    <link rel="stylesheet" href="./css/pages.css">
+    <script type="module" src="./js/library.js"></script>
+</head>
+<body>
+    <main>
+        <p><a href="./">← В игру</a> · <a href="./offline">Игра без интернета</a></p>
+        <h1>📖 Библиотека законов</h1>
+        <p class="note">Игровые конституции и уставы написаны для игры по духу эпохи.
+            Это не настоящие тексты законов: настоящие смотри по ссылкам на официальные сайты.</p>
+        <p class="note">Переписывать статьи можно в игре: кнопка «Власть», голосованием парламента или народа.</p>
+        <label>Раздел <select id="section">
+            <option value="countries">Конституции стран</option>
+            <option value="orgs">Международные организации</option>
+            <option value="laws">Международные конвенции</option>
+            <option value="genres">Миры и жанры</option>
+        </select></label>
+        <label>Год (пусто — все эпохи) <input id="year" type="number" min="1" max="2100" placeholder="1941"></label>
+        <label>Поиск <input id="search" type="search" maxlength="60" placeholder="🔎 Россия, ООН, пираты…"></label>
+        <div id="list"><p>Загрузка…</p></div>
+    </main>
+</body>
+</html>

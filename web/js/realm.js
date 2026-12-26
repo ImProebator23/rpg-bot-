@@ -273,6 +273,67 @@ function powerBlock() {
     return block("power", "🏛 Власть и основной закон", ...nodes);
 }
 
+// Статья документа: прочитать и предложить свою редакцию.
+function article(ref, item, number, votes) {
+    const node = el("div", "sheet-item");
+    node.append(line(`${number ? `${number} ` : ""}${item.text}${item.changed ? " (изменено)" : ""}`));
+
+    if (!votes.length) return node;
+
+    const text = area("Новая редакция статьи", 800);
+    text.value = item.text;
+    const send_ = (value, via) => send("/amend", { ref, text: value, via }, "Итог голосования — в журнале");
+    node.append(block(`edit:${ref}`, "✏️ Переписать", text,
+        row(...votes.map(([title, via]) => button(title, () => send_(text.value, via)))),
+        ...(item.changed
+            ? [row(...votes.map(([title, via]) => button(`Вернуть прежнюю: ${title}`, () => send_("", via))))]
+            : [])));
+
+    return node;
+}
+
+function constitutionBlock() {
+    const votes = [
+        [`Парламент (${data.vote_costs.parliament})`, "parliament"],
+        [`Народ (${data.vote_costs.people})`, "people"]
+    ];
+    const nodes = [line("Игровой текст по духу эпохи, а не копия настоящего закона. " +
+        "Парламенту нужно больше 60% голосов, народу — больше 50%.")];
+
+    if (/^https?:\/\//.test(data.official_url)) {
+        const link = el("a", "sheet-line", "Перейти к настоящей конституции страны");
+        link.href = data.official_url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.addEventListener("click", (event) => {
+            if (!window.confirm(`Открыть официальный сайт?\n${data.official_url}`)) event.preventDefault();
+        });
+        nodes.push(link);
+    }
+
+    for (const part of data.constitution) {
+        nodes.push(block(`part:${part.title}`, part.title,
+            ...part.articles.map((item) => article(`c:${item.id}`, item, item.id, votes))));
+    }
+
+    const added = area("Текст новой статьи", 800);
+    nodes.push(block("article:new", "➕ Добавить статью", added,
+        row(...votes.map(([title, via]) =>
+            button(title, () => send("/amend", { ref: "c:new", text: added.value, via },
+                "Итог голосования — в журнале"))))));
+
+    const reader = el("a", "sheet-line", "📖 Библиотека: конституции всех стран и эпох");
+    reader.href = "./library";
+    nodes.push(reader);
+
+    return block("constitution", "📖 Конституция и поправки", ...nodes);
+}
+
+function advisorsBlock() {
+    return block("advisors", "🧭 Советники", ...data.advisors.map((item) =>
+        line(`${item.role}${item.office ? ` (${item.office})` : ""}: ${item.text}`)));
+}
+
 function orgCard(org) {
     const nodes = [
         line(org.about),
@@ -294,7 +355,11 @@ function orgCard(org) {
         actions.append(button("Вступить", () => act("org_join", "", org.code)));
     }
 
-    return block(`org:${org.code}`, `${org.joined ? "✅ " : ""}${org.name}`, ...nodes, actions);
+    const votes = org.joined ? [[`Голосовать (${data.charter_cost})`, "members"]] : [];
+    const charter = block(`charter:${org.code}`, "📄 Устав",
+        ...org.charter.map((item) => article(`o:${org.code}:${item.id}`, item, `${item.id}.`, votes)));
+
+    return block(`org:${org.code}`, `${org.joined ? "✅ " : ""}${org.name}`, ...nodes, charter, actions);
 }
 
 function searchList(key, placeholder, items, text, render) {
@@ -340,11 +405,13 @@ function orgsBlock() {
 function lawsBlock() {
     const card = (law) => {
         const node = el("div", "sheet-item");
-        node.append(line(`${law.signed ? "✅ " : ""}${law.name}. ${law.about}`),
+        node.append(line(`${law.signed ? "✅ " : ""}${law.name}`),
             button(law.signed ? "Выйти" : "Присоединиться", () => {
                 if (law.signed && !window.confirm(`Выйти: ${law.name}? Авторитет −8.`)) return;
                 act(law.signed ? "law_leave" : "law_join", "", law.code);
             }));
+        node.append(article(`l:${law.code}`, { text: law.text, changed: law.changed }, "",
+            law.signed ? [[`Голосовать (${data.charter_cost})`, "members"]] : []));
         return node;
     };
 
@@ -489,7 +556,9 @@ function panel() {
         button("⏭ Следующий период", () => send("/next", {}, "Период прошёл")),
         block("log", "📰 Журнал событий",
             ...(data.log.length ? [...data.log].reverse().map(line) : [line("Пока событий нет.")])),
+        advisorsBlock(),
         powerBlock(),
+        constitutionBlock(),
         orgsBlock(),
         lawsBlock(),
         billsBlock(),

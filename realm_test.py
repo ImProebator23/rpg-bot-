@@ -86,6 +86,85 @@ class RealmTests(unittest.TestCase):
         self.assertEqual(data["orders"], {})
         self.assertEqual(len(data["sides"]["ru"]["state"]["queue"]), 1)
 
+    def test_constitution_follows_the_era(self):
+        soviet = str(realm.present(self.make(1941))["constitution"])
+        modern = str(realm.present(self.make(2026))["constitution"])
+
+        self.assertIn("одна партия", soviet)
+        self.assertIn("СНК", str(realm.present(self.make(1941))) )
+        self.assertIn("Источник власти — народ", modern)
+
+    def test_amendment_needs_a_vote(self):
+        data = self.make(2026)
+        state = data["sides"]["ru"]["state"]
+        funds = state["funds"]
+        realm.amend(data, die(20), "c:2.1", "Новые права граждан", "people")
+        self.assertEqual(data["texts"]["c:2.1"], "Новые права граждан")
+        self.assertEqual(state["funds"], funds - 40)
+        realm.amend(data, die(1), "c:1.1", "Совсем другой строй", "parliament")
+        self.assertNotIn("c:1.1", data["texts"])
+        state["funds"] = 500
+        realm.amend(data, die(20), "c:new", "Право на связь", "parliament")
+        realm.amend(data, die(20), "c:n1", "", "parliament")
+        realm.amend(data, die(20), "c:2.1", "", "people")
+        self.assertEqual(data["texts"], {})
+
+        with self.assertRaises(realm.StoryError):
+            realm.amend(data, die(20), "c:99.9", "Несуществующая", "people")
+
+        with self.assertRaises(realm.StoryError):
+            realm.amend(data, die(20), "o:nato:1", "Чужой устав", "")
+
+    def test_charters_and_conventions_are_rewritten_by_members(self):
+        data = self.make(2026)
+        realm.amend(data, die(20), "o:un:1", "Новая цель организации", "")
+        view = realm.present(data)
+        un = next(o for o in view["orgs"] if o["code"] == "un")
+        self.assertEqual(un["charter"][0]["text"], "Новая цель организации")
+        law = view["laws"][0]["code"]
+
+        if not view["laws"][0]["signed"]:
+            realm.act(data, die(20), "law_join", "", law)
+
+        realm.amend(data, die(20), f"l:{law}", "Новый текст конвенции", "")
+        self.assertTrue(realm.present(data)["laws"][0]["changed"])
+
+    def test_own_country_is_described_to_the_ai(self):
+        data = realm.build("world", 1941, 0, "custom", "Моя")
+
+        self.assertIn("новое государство", realm.describe(data))
+
+    def test_votes_cannot_be_rerolled(self):
+        data = self.make(2026)
+        keys = []
+
+        def record(key):
+            keys.append(key)
+            return 1
+
+        for via in ("a", "b"):
+            realm.amend(data, record, "o:un:1", "Новая цель организации", via)
+
+        realm.bill(data, record, "law", "Первый", "")
+        realm.bill(data, record, "law", "Второй", "")
+        self.assertEqual(len(set(keys)), 2)
+
+    def test_new_organization_has_a_clean_charter(self):
+        data = self.make(2026)
+        realm.found(data, die(1), "Клуб один", "economy", "Цель", False)
+        realm.amend(data, die(20), "o:own1:1", "Особая цель клуба", "")
+        realm.act(data, die(20), "org_dissolve", "", "own1")
+        realm.found(data, die(1), "Клуб два", "economy", "Цель", False)
+
+        self.assertNotIn("o:own1:1", data["texts"])
+
+    def test_advisors_always_answer(self):
+        for year in (900, 1941, 2026):
+            data = realm.build("world", year, 0, "custom", "Моя")
+            advice = realm.present(data)["advisors"]
+            self.assertEqual(len(advice), 6)
+            self.assertTrue(all(item["text"] for item in advice))
+
     def test_year_is_read_from_the_story(self):
         self.assertEqual(realm.guess_year("Начинай 1941 год, 22 июня"), 1941)
         self.assertIsNone(realm.guess_year("Просто сказка"))

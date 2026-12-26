@@ -111,6 +111,17 @@ def repeal_route(story_id):
     )
 
 
+@realm_api.post("/<story_id>/amend")
+@protected()
+def amend_route(story_id):
+    return apply(
+        story_id, {"ref": str, "text": str, "via": str},
+        lambda state, die, d: realm.amend(
+            state, die, d["ref"], d["text"], d["via"]
+        ),
+    )
+
+
 @realm_api.post("/<story_id>/orders")
 @protected()
 def orders_route(story_id):

@@ -17,7 +17,17 @@ login_api = Blueprint("login_api", __name__, url_prefix="/api/login")
 
 
 def client_address():
-    """Последний адрес в цепочке добавляет прокси хостинга."""
+    """Адрес посетителя.
+
+    На Render запрос идёт через Cloudflare, и последний адрес цепочки общий
+    для многих игроков, поэтому сначала берём заголовок Cloudflare.
+    """
+
+    for header in ("CF-Connecting-IP", "True-Client-IP"):
+        value = request.headers.get(header, "").strip()
+
+        if value:
+            return value[:64]
 
     forwarded = request.headers.get("X-Forwarded-For", "")
 

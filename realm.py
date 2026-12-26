@@ -8,6 +8,8 @@ import json
 import logging
 import re
 
+import advisors
+import constitution
 import progress
 import realm_data
 import shop
@@ -43,6 +45,10 @@ BILL_TYPES = {
     "decree": "Указ",
 }
 AMENDMENT_COST = 25
+VOTE_COSTS = {"parliament": 25, "people": 40}
+CHARTER_COST = 15
+MAX_TEXT = 800
+MAX_TEXTS = 60
 DEFAULT_GENRES = {"custom": WORLD}
 
 _ready = False
@@ -401,6 +407,12 @@ def found(data, die, title, bonus, about, pact):
         if o["name"] == " ".join(title.split())[:40]
     )
 
+    # Новая организация не наследует правки устава распущенной.
+    data["texts"] = {
+        ref: value for ref, value in data.get("texts", {}).items()
+        if not ref.startswith(f"o:{key}:")
+    }
+
     for code, player in players.items():
         if code != data["country"] and die(f"join:{key}:{code}") >= 14:
             war_orgs.admit(
@@ -443,7 +455,7 @@ def bill(data, die, kind, title, text):
 
             state["funds"] -= AMENDMENT_COST
 
-        yes = war_reforms.share(state, die(f"bill:{title.lower()}"), "custom")
+        yes = war_reforms.share(state, die(f"bill:{kind}"), "custom")
         need = 60 if kind == "amendment" else 50
         passed = yes > need
         result = (
@@ -520,6 +532,159 @@ def step(data, die):
     add_log(data, [f"— Период {data['period']} —", *events, *notes[me]])
     data["orders"] = {}
     data["period"] += 1
+
+
+# ------------------------------------------------------------
+# Конституция, уставы и конвенции
+# ------------------------------------------------------------
+
+def base_constitution(data, theme):
+    if data["setting"] != WORLD:
+        name, order = eras_of(data["setting"])[data["era"]]
+
+        return constitution.for_genre(theme, name, order)
+
+    period = period_of(data["country"], data["year"]) \
+        if data["country"] in realm_data.COUNTRIES else None
+
+    if period:
+        return constitution.for_period(period)
+
+    return constitution.constitution(
+        data["name"], "республика", "глава государства", "народное собрание",
+        "новый основной закон", list(theme["sections"].values()),
+    )
+
+
+def constitution_view(data, theme):
+    texts = data.get("texts", {})
+    chapters = base_constitution(data, theme)
+
+    for part in chapters:
+        for article in part["articles"]:
+            changed = texts.get(f"c:{article['id']}")
+            article["changed"] = bool(changed)
+            article["text"] = changed or article["text"]
+
+    added = [
+        {"id": key[2:], "text": text, "changed": True}
+        for key, text in texts.items() if key.startswith("c:n")
+    ]
+
+    if added:
+        chapters.append({"title": "Новые статьи", "articles": added})
+
+    return chapters
+
+
+def charter_view(data, theme, code, org):
+    texts = data.get("texts", {})
+    articles = constitution.charter(org, theme["council"])
+
+    for article in articles:
+        changed = texts.get(f"o:{code}:{article['id']}")
+        article["changed"] = bool(changed)
+        article["text"] = changed or article["text"]
+
+    return articles
+
+
+def amend(data, die, ref, text, via):
+    """Переписывает статью после голосования. Пустой текст — вернуть как было.
+
+    ref: c:<статья>, c:new, o:<организация>:<статья>, l:<конвенция>.
+    """
+
+    theme = theme_for(data)
+    world = data["world"]
+    me = data["country"]
+    state = data["sides"][me]["state"]
+    war_orgs.ensure(world, theme, players_of(data))
+    texts = data.setdefault("texts", {})
+    text = " ".join(text.split())
+    kind, _, rest = ref.partition(":")
+
+    if text and not 10 <= len(text) <= MAX_TEXT:
+        fail("INVALID_TEXT", f"Текст: от 10 до {MAX_TEXT} знаков.", 400)
+
+    if kind == "c":
+        if via not in VOTE_COSTS:
+            fail("INVALID_VOTE", "Выбери: парламент или народ.", 400)
+
+        known = {
+            a["id"] for part in base_constitution(data, theme)
+            for a in part["articles"]
+        }
+
+        if rest == "new":
+            if not text:
+                fail("INVALID_TEXT", "Напиши текст статьи.", 400)
+
+            number = 1 + max(
+                (int(k[3:]) for k in texts if k.startswith("c:n")), default=0
+            )
+            ref = f"c:n{number}"
+        elif rest not in known and ref not in texts:
+            fail("NOT_FOUND", "Такой статьи нет.", 404)
+
+        cost = VOTE_COSTS[via]
+        need = 60 if via == "parliament" else 50
+        who = "Парламент" if via == "parliament" else "Народ"
+        subject = f"статья {ref[2:]}"
+    elif kind == "o":
+        code, _, article = rest.partition(":")
+        org = war_orgs.catalogue(world, theme).get(code)
+
+        if not org or article not in {
+            a["id"] for a in constitution.charter(org, theme["council"])
+        }:
+            fail("NOT_FOUND", "Такой статьи устава нет.", 404)
+
+        if me not in war_orgs.members(world, code):
+            fail("NOT_MEMBER", "Устав меняют только участники.")
+
+        cost, need, who = CHARTER_COST, 50, "Участники"
+        via = "members"
+        subject = f"{org['name']}, статья {article}"
+    elif kind == "l":
+        law = theme["laws"].get(rest)
+
+        if not law:
+            fail("NOT_FOUND", "Такой конвенции нет.", 404)
+
+        if me not in world["laws"].get(rest, []):
+            fail("NOT_MEMBER", "Менять текст могут только участники.")
+
+        cost, need, who = CHARTER_COST, 50, "Участники"
+        via = "members"
+        subject = law["name"]
+    else:
+        fail("NOT_FOUND", "Неизвестный документ.", 404)
+
+    if not text and ref not in texts:
+        fail("NOT_CHANGED", "Эту статью ещё не меняли.")
+
+    if ref not in texts and len(texts) >= MAX_TEXTS:
+        fail("TOO_MANY", "Слишком много изменений: верни что-нибудь назад.")
+
+    if state["funds"] < cost:
+        fail("NO_FUNDS", f"Голосование стоит {cost}.")
+
+    state["funds"] -= cost
+    # Кубик не зависит от текста: переписывая слова, результат не подобрать.
+    yes = war_reforms.share(state, die(f"amend:{ref}:{via}"), "custom")
+    passed = yes > need
+
+    if passed:
+        if text:
+            texts[ref] = text
+        else:
+            texts.pop(ref, None)
+
+    add_log(data, [
+        f"🗳 {who}: {subject} — за {yes}% (нужно больше {need}%), "
+        f"{'изменено' if passed else 'отклонено'}."
+    ])
 
 
 # ------------------------------------------------------------
@@ -660,7 +825,10 @@ def government(data, theme):
         return {"era": name, "form": order}
 
     code = data["country"]
-    result = {"era": f"{data['year']} год"}
+    result = {
+        "era": f"{data['year']} год",
+        "form": "республика (новое государство)",
+    }
 
     if code in realm_data.COUNTRIES:
         period = period_of(code, data["year"])
@@ -702,6 +870,7 @@ def present(data):
                 if c in data["sides"]
             ],
             "leave": org["leave"], "own": org.get("head") == me,
+            "charter": charter_view(data, theme, key, org),
         })
 
     words = theme["labels"]
@@ -753,6 +922,8 @@ def present(data):
             {
                 "code": key, "name": law["name"], "about": law["about"],
                 "signed": me in world["laws"].get(key, []),
+                "text": data.get("texts", {}).get(f"l:{key}", law["about"]),
+                "changed": f"l:{key}" in data.get("texts", {}),
             }
             for key, law in theme["laws"].items()
         ],
@@ -776,6 +947,12 @@ def present(data):
         "create_cost": war_orgs.CREATE_COST,
         "bonuses": war_orgs.BONUSES,
         "glossary": theme["glossary"],
+        "constitution": constitution_view(data, theme),
+        "official_url": constitution.source_of(me)
+        if data["setting"] == WORLD else "",
+        "vote_costs": VOTE_COSTS,
+        "charter_cost": CHARTER_COST,
+        "advisors": advisors.advise(data, theme),
         "log": data["log"][-25:],
     }
 
@@ -817,6 +994,15 @@ def describe(data):
         lines.append("Свои акты: " + "; ".join(
             f"{b['title']}: {b['text'][:100]}" for b in data["bills"][-6:]
         ))
+
+    changed = [
+        f"{key[2:]}: {text[:100]}"
+        for key, text in data.get("texts", {}).items()
+        if key.startswith("c:")
+    ]
+
+    if changed:
+        lines.append("Изменения основного закона: " + "; ".join(changed[-4:]))
 
     if data["log"]:
         lines.append("Недавно: " + " ".join(data["log"][-6:]))

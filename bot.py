@@ -374,6 +374,22 @@ def register_system_routes(app):
     def web_icon():
         return web_file("", "icon.svg")
 
+    @app.get("/sw.js")
+    def web_service_worker():
+        return web_file("", "sw.js")
+
+    @app.get("/library.json")
+    def web_library_data():
+        return web_file("", "library.json")
+
+    @app.get("/library")
+    def web_library():
+        return web_file("", "library.html")
+
+    @app.get("/offline")
+    def web_offline():
+        return web_file("", "offline.html")
+
     @app.get("/")
     def index():
         # Браузер и Telegram получают игру, служебные проверки — статус.
