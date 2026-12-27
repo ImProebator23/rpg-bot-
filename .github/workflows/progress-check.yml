@@ -38,6 +38,7 @@ on:
       - "api_realm.py"
       - "advisors.py"
       - "realm_guide.py"
+      - "realm_history.py"
       - "constitution.py"
       - "build_library.py"
       - "library_test.py"

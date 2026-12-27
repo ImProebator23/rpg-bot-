@@ -13,6 +13,7 @@ import constitution
 import progress
 import realm_data
 import realm_guide
+import realm_history
 import shop
 import war_orgs
 import war_reforms
@@ -296,7 +297,8 @@ def move_to(data, year):
 # Тема для эпохи или жанра
 # ------------------------------------------------------------
 
-def world_theme(year):
+def world_theme(year, day=None):
+    day = day or (year, 12, 31)
     old = year < 1946
     base = THEMES["history" if old else "politics"]
     orgs = {}
@@ -305,8 +307,12 @@ def world_theme(year):
         if not org["from"] <= year <= org["to"]:
             continue
 
+        if day < realm_history.ORG_SINCE.get(code, day):
+            continue
+
         members = [
             key for key, first, last in org["spans"] if first <= year <= last
+            and day >= realm_history.JOINED.get((code, key), day)
         ]
         orgs[code] = {
             "name": org["name"], "group": org["group"],
@@ -322,8 +328,17 @@ def world_theme(year):
     }
     veto = base["veto"] if year >= 1945 else ()
 
+    units = base["units"]
+
+    if old:
+        names = realm_history.unit_names(year)
+        units = {
+            code: {**unit, "name": names.get(code, unit["name"])}
+            for code, unit in units.items()
+        }
+
     return {
-        **base, "orgs": orgs, "laws": laws, "veto": veto,
+        **base, "units": units, "orgs": orgs, "laws": laws, "veto": veto,
         "council": (
             "Совет Безопасности ООН" if year >= 1945
             else "Лига Наций" if year >= 1920 else "Конгресс держав"
@@ -333,9 +348,118 @@ def world_theme(year):
 
 def theme_for(data):
     if data["setting"] == WORLD:
-        return world_theme(data["year"])
+        return world_theme(data["year"], today(data))
 
     return THEMES[data["setting"]]
+
+
+def today(data):
+    """Дата сюжета, если она того же года, что и держава."""
+
+    year = data["year"]
+    text = data.get("date", "")
+
+    if story_year(text) != year:
+        text = ""
+
+    return realm_history.day_of(text, year)
+
+
+def sync_history(data):
+    """Приводит договоры, войны и союзы к тому, что было на эту дату.
+
+    Свою сторону после начала игры не меняет: решает игрок, а о настоящем
+    событии пишет в журнал.
+    """
+
+    if data["setting"] != WORLD:
+        return
+
+    world, me, sides = data["world"], data["country"], data["sides"]
+    day = today(data)
+    theme = theme_for(data)
+    war_orgs.ensure(world, theme, sides)
+    first = "history" not in world
+    known = world.setdefault("history", {})
+    wars = world.setdefault("wars", [])
+    now = {}
+
+    for key, a, b, kind, _, _, name in realm_history.treaties_on(day):
+        if a in sides and b in sides:
+            now[key] = ["treaty", a, b, kind, name]
+
+    for key, a, b, _, _, name in realm_history.wars_on(day):
+        if a in sides and b in sides:
+            now[key] = ["war", a, b, "", name]
+
+    for key, a, b, _, _ in realm_history.sanctions_on(day):
+        if a in sides and b in sides:
+            now[key] = ["sanction", a, b, "", ""]
+
+    for code, org in theme["orgs"].items():
+        for side in sides:
+            if side in org["members"]:
+                now[f"o:{code}:{side}"] = ["org", side, code, "", org["name"]]
+
+    def apply(item, begins):
+        what, a, b, kind, _ = item
+
+        if what == "org":
+            names = world["members"].setdefault(b, [])
+
+            if begins and a not in names:
+                names.append(a)
+            elif not begins and a in names:
+                names.remove(a)
+        elif what == "treaty":
+            old = [t for t in world["treaties"]
+                   if set(t["sides"]) == {a, b} and t["kind"] == kind]
+
+            if begins and not old:
+                world["treaties"].append({"sides": [a, b], "kind": kind})
+            elif not begins:
+                for treaty in old:
+                    world["treaties"].remove(treaty)
+        elif what == "war":
+            pair = sorted([a, b])
+
+            if begins and pair not in wars:
+                wars.append(pair)
+                world["treaties"] = [
+                    t for t in world["treaties"] if set(t["sides"]) != {a, b}
+                ]
+            elif not begins and pair in wars:
+                wars.remove(pair)
+        elif begins and [a, b] not in world["sanctions"]:
+            world["sanctions"].append([a, b])
+        elif not begins and [a, b] in world["sanctions"]:
+            world["sanctions"].remove([a, b])
+
+    # Сначала окончания, потом начала: война отменяет прежние договоры.
+    changes = [(known[k], False) for k in known if k not in now]
+    changes += [(now[k], True) for k in now if k not in known]
+    changes.sort(key=lambda c: (c[1], c[0][0] == "war"))
+
+    for item, begins in changes:
+        what, a, b, kind, name = item
+        mine = me == a or (what != "org" and me == b)
+
+        if mine and not first:
+            if name:
+                add_log(data, [
+                    f"📜 По истории: {name} — "
+                    f"{'начинается' if begins else 'заканчивается'}. "
+                    "Решать тебе."
+                ])
+            continue
+
+        apply(item, begins)
+
+    world["history"] = now
+
+
+def at_war(world, first, second):
+    return sorted([first, second]) in world.get("wars", [])
 
 
 def eras_of(setting):
@@ -442,6 +566,24 @@ def build(setting, year, era, country, name):
             "name": side_name(data, theme, code),
             "state": start_stats(data, theme, code),
         }
+        size = realm_history.army_size(code, year) if setting == WORLD else None
+
+        if size:
+            sides[code]["state"]["units"] = dict(zip(theme["units"], size))
+
+    owners = realm_history.lands(year, sides) if setting == WORLD else None
+
+    if owners:
+        world["regions"] = {
+            region: owners.get(region, "") for region in world["regions"]
+        }
+
+        # Стороне без земель на этой карте достаётся одна свободная.
+        for code in sides:
+            free = [r for r, owner in world["regions"].items() if not owner]
+
+            if free and code not in world["regions"].values():
+                world["regions"][free[-1]] = code
 
     war_orgs.ensure(world, theme, sides)
     data["world"] = world
@@ -493,7 +635,9 @@ def act(data, die, action, target, kind):
     war_orgs.ensure(world, theme, players)
 
     try:
-        if action in advisors.ACTIONS:
+        if action == "peace":
+            make_peace(data, die, target)
+        elif action in advisors.ACTIONS:
             add_log(data, [advisors.act(
                 theme["money"], players[me]["state"], action, kind
             )])
@@ -524,6 +668,26 @@ def act(data, die, action, target, kind):
     flush(data)
 
 
+def make_peace(data, die, target):
+    """Предложение мира: чем выше авторитет, тем охотнее соглашаются."""
+
+    world, me = data["world"], data["country"]
+
+    if not at_war(world, me, target):
+        fail("NO_WAR", "С этой стороной нет войны.")
+
+    state = data["sides"][me]["state"]
+    roll = die(f"peace:{target}") + (state["prestige"] - 50) // 8
+    roll += advisors.level(state, "diplomacy")
+    title = data["sides"][target]["name"]
+
+    if roll >= 14:
+        world["wars"].remove(sorted([me, target]))
+        add_log(data, [f"🕊 {title} соглашается на мир."])
+    else:
+        add_log(data, [f"⛔ {title} отклоняет мир."])
+
+
 def respond(data, die, target, kind, players):
     """Ответ другой стороны на предложение договора."""
 
@@ -533,7 +697,7 @@ def respond(data, die, target, kind, players):
     roll = die(f"treaty:{target}:{kind}")
     roll += (players[me]["state"]["prestige"] - 50) // 8
     roll += advisors.level(players[me]["state"], "diplomacy")
-    accepted = roll >= 9 and not against
+    accepted = roll >= 9 and not against and not at_war(world, me, target)
     offer = {"sides": [me, target], "kind": kind}
 
     if offer in world["offers"]:
@@ -721,18 +885,28 @@ def step(data, die):
     me = data["country"]
     mine = [k for k, v in data["world"]["regions"].items() if v == me]
 
+    sync_history(data)
     players[me]["solo"] = True
     # Сильная контрразведка вовремя раскрывает подготовку набегов.
     guarded = data["sides"][me]["state"]["counter"] >= realm_guide.GUARD
 
     # Изредка соседи нападают, если с ними нет договора.
     for code, player in players.items():
-        if (
-            code != me and mine and not guarded and die(f"raid:{code}") == 20
-            and not war_world.has_treaty(
-                data["world"], me, code, {"alliance", "nonaggression"}
+        if code == me or not mine:
+            continue
+
+        # Воюющий враг бьёт часто, остальные соседи — изредка и без договора.
+        if at_war(data["world"], me, code):
+            raids = die(f"raid:{code}") >= 17
+        else:
+            raids = (
+                not guarded and die(f"raid:{code}") == 20
+                and not war_world.has_treaty(
+                    data["world"], me, code, {"alliance", "nonaggression"}
+                )
             )
-        ):
+
+        if raids:
             region = mine[die(f"where:{code}") % len(mine)]
             player["orders"] = {"attack": {"region": region, "force": 1}}
 
@@ -967,6 +1141,7 @@ def setup(user_id, story_id, setting, year, era, country, name):
         data["picked"] = True
         data["date"] = str(story.get("game_time") or "")[:60]
         data["story_year"] = story_year(data["date"])
+        sync_history(data)
         save(conn, story_id, data)
 
 
@@ -996,6 +1171,7 @@ def view(user_id, story_id):
         if data:
             follow(data, story.get("game_time"))
             created = take_side(data, hero)
+            sync_history(data)
             catch_up(data, user_id, story_id, story["total_turns"])
         else:
             data = start_from_story(story, hero)
@@ -1003,6 +1179,9 @@ def view(user_id, story_id):
 
         if created and elite:
             empower(data)
+
+        if data:
+            sync_history(data)
 
         if data and json.dumps(data, ensure_ascii=False, sort_keys=True) != before:
             save(conn, story_id, data)
@@ -1080,6 +1259,7 @@ def government(data, theme):
 
 
 def present(data):
+    sync_history(data)
     theme = theme_for(data)
     world = data["world"]
     me = data["country"]
@@ -1189,6 +1369,13 @@ def present(data):
         "charter_cost": CHARTER_COST,
         "advisors": advisors.team(data, theme),
         "guide": realm_guide.build(data, theme),
+        "reality": realm_history.reference(
+            me, data["sides"], today(data), theme["orgs"]
+        ) if data["setting"] == WORLD else {},
+        "wars": [
+            {"code": code, "name": name(code)} for code in data["sides"]
+            if code != me and at_war(world, me, code)
+        ],
         "log": data["log"][-25:],
     }
 
@@ -1196,6 +1383,7 @@ def present(data):
 def describe(data):
     """Краткая сводка для ИИ-рассказчика."""
 
+    sync_history(data)
     theme = theme_for(data)
     world = data["world"]
     me = data["country"]
@@ -1222,6 +1410,21 @@ def describe(data):
         f"{data['sides'][next(c for c in t['sides'] if c != me)]['name']}"
         for t in world["treaties"] if me in t["sides"]
     ) or "нет") + ".")
+    if data["setting"] == WORLD:
+        real = realm_history.reference(
+            me, data["sides"], today(data), theme["orgs"]
+        )
+        lines.append("Как было на самом деле на эту дату: "
+                     + " ".join(real["diplomacy"][:8] + real["army"][:4]))
+
+    enemies = [
+        side["name"] for code, side in data["sides"].items()
+        if code != me and at_war(world, me, code)
+    ]
+
+    if enemies:
+        lines.append("Идёт война с: " + ", ".join(enemies) + ".")
+
     lines.append(", ".join(
         f"{theme['stats'][key]} {state[key]}" for key in STATS
     ) + f"; {theme['money']} {state['funds']}.")

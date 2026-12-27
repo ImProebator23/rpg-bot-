@@ -5,7 +5,7 @@
  * Сохранённая копия нужна только без интернета. Ответы API не сохраняются.
  */
 
-const CACHE = "path-rpg-offline-v6";
+const CACHE = "path-rpg-offline-v7";
 const FILES = [
     "./offline", "./library", "./library.json", "./css/pages.css",
     "./js/offline.js", "./js/offline-engine.js", "./js/library.js",

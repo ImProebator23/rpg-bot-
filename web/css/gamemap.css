@@ -262,3 +262,7 @@
 .war-advisor p { margin: 0; }
 .war-reason { font-size: 13px; color: var(--muted); align-self: center; }
 .war-dialog { overflow-x: hidden; }
+.war-reality { border-left-color: #c9a227; background: rgba(201, 162, 39, .1); }
+/* Наклонённая карта в окне налезала на поля: в окне она плоская. */
+:root[data-depth="on"] .war-dialog .war-map { transform: none; }
+:root[data-depth="on"] .war-dialog .war-region.is-mine { transform: none; }

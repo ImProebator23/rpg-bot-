@@ -99,12 +99,19 @@ function block(key, title, ...nodes) {
     node.addEventListener("toggle", () => opened.set(key, node.open));
     const guide = data.guide?.[key] || [];
     node.append(el("summary", "", title));
+    const real = data.reality?.[key] || [];
 
     // Сначала — что здесь можно сделать, что это даёт и сколько стоит.
     if (guide.length) {
         const hint = el("div", "war-guide");
         hint.append(...guide.map(line));
         node.append(hint);
+    }
+
+    if (real.length) {
+        const history = el("div", "war-guide war-reality");
+        history.append(el("strong", "", "📜 Как было на самом деле."), ...real.map(line));
+        node.append(history);
     }
 
     node.append(...nodes);
@@ -530,6 +537,11 @@ function diplomacyBlock() {
     const nodes = data.treaties.map(([kind, title, partner]) => row(
         el("span", "", `✅ ${title}: ${sideName(partner)}`),
         button("Расторгнуть", () => act("cancel", partner, kind))));
+
+    for (const enemy of data.wars || []) {
+        nodes.push(row(el("span", "", `⚔️ Война: ${enemy.name}`),
+            button("Предложить мир", () => act("peace", enemy.code))));
+    }
 
     for (const code of data.sanctions) {
         nodes.push(row(el("span", "", `🚫 Санкции: ${sideName(code)}`),

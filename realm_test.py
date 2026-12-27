@@ -66,7 +66,7 @@ class RealmTests(unittest.TestCase):
         data = self.make(2026)
         other = realm.present(data)["sides"][0][0]
         realm.act(data, die(20), "propose", other, "trade")
-        self.assertEqual(data["world"]["treaties"][0]["kind"], "trade")
+        self.assertIn("trade", [t["kind"] for t in data["world"]["treaties"]])
         realm.act(data, die(20), "org_join", "", "eu")
         self.assertIn("ru", data["world"]["members"]["eu"])
         self.assertEqual(data["world"]["applications"], [])
@@ -174,6 +174,8 @@ class RealmTests(unittest.TestCase):
         self.assertEqual((team["slots"], team["used"], team["free"]), (3, 0, 3))
         self.assertTrue(all(item["next"] and item["cost"] == 60 for item in team["items"]))
 
+        realm.present(data)
+        data["world"]["sanctions"] = []
         before = realm.present(data)["income"]
         realm.act(data, die(10), "advisor_hire", "", "economy")
         self.assertEqual(state["funds"], 940)
@@ -229,6 +231,51 @@ class RealmTests(unittest.TestCase):
 
             realm.step(data, roll)
             self.assertEqual(any(k.startswith("raid:") for k in rolls), raided)
+
+    def test_diplomacy_and_armies_follow_the_date(self):
+        data = realm.build("world", 1941, 0, "de", "")
+        data["date"], data["story_year"] = "15 июня 1941 года", 1941
+        shown = realm.present(data)
+        world = data["world"]
+        self.assertIn({"sides": ["de", "ru"], "kind": "nonaggression"}, world["treaties"])
+        self.assertEqual(world["wars"], [["de", "uk"]])
+        self.assertNotIn("allies", [o["code"] for o in shown["orgs"]])
+        self.assertEqual(data["sides"]["de"]["state"]["units"]["infantry"], 5)
+        self.assertEqual(shown["units"]["cavalry"]["name"], "Танковый корпус")
+        self.assertIn("7 309 000", " ".join(shown["reality"]["army"]))
+        self.assertEqual(world["regions"]["r3"], "de")
+        self.assertEqual(world["regions"]["r2"], "ru")
+        self.assertTrue({"de", "ru", "us", "uk"} <= set(world["regions"].values()))
+
+        # Свою сторону история не меняет сама, а только сообщает.
+        data["date"] = "23 июня 1941 года"
+        realm.present(data)
+        self.assertNotIn(["de", "ru"], world["wars"])
+        self.assertTrue(any("По истории" in line for line in data["log"]))
+
+        other = realm.build("world", 1941, 0, "uk", "")
+        other["date"] = "15 июня 1941 года"
+        realm.present(other)
+        other["date"] = "1 августа 1941 года"
+        realm.present(other)
+        self.assertIn(["de", "ru"], other["world"]["wars"])
+        self.assertNotIn({"sides": ["de", "ru"], "kind": "nonaggression"},
+                         other["world"]["treaties"])
+
+    def test_war_blocks_treaties_and_can_end(self):
+        data = realm.build("world", 1941, 0, "uk", "")
+        realm.present(data)
+        self.assertTrue(realm.at_war(data["world"], "uk", "de"))
+        realm.act(data, die(20), "propose", "de", "trade")
+        self.assertNotIn({"sides": ["uk", "de"], "kind": "trade"}, data["world"]["treaties"])
+        realm.act(data, die(2), "peace", "de", "")
+        self.assertTrue(realm.at_war(data["world"], "uk", "de"))
+        realm.act(data, die(20), "peace", "de", "")
+        self.assertFalse(realm.at_war(data["world"], "uk", "de"))
+        realm.present(data)
+        self.assertFalse(realm.at_war(data["world"], "uk", "de"))
+        with self.assertRaises(realm.StoryError):
+            realm.act(data, die(20), "peace", "de", "")
 
     def test_every_section_explains_itself(self):
         data = self.make(2026)
