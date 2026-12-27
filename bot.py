@@ -382,6 +382,10 @@ def register_system_routes(app):
     def web_icon_large():
         return web_file("", "icon-512.png")
 
+    @app.get("/history/<path:name>")
+    def web_history(name):
+        return web_file("history", name)
+
     @app.get("/sw.js")
     def web_service_worker():
         return web_file("", "sw.js")

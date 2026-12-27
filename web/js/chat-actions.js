@@ -70,7 +70,11 @@ function updateControls() {
     if (choices) {
         choices.replaceChildren();
 
-        if (ready && game.can_choose && game.choices.length) {
+        // Рядом с картой на широком экране варианты стоят справа и всегда открыты.
+        const aside = byId("page-chat")?.classList.contains("has-map") &&
+            window.matchMedia("(min-width: 1100px)").matches;
+
+        if (ready && game.can_choose && game.choices.length && !aside) {
             const toggle = el(
                 "button",
                 "button button-secondary chat-choices-toggle",
@@ -88,7 +92,7 @@ function updateControls() {
             choices.append(toggle);
         }
 
-        if (ready && game.can_choose && choicesOpen) {
+        if (ready && game.can_choose && (choicesOpen || aside)) {
             game.choices.forEach((text, index) => {
                 const option = el("button", "button button-secondary", `${index + 1}. ${text}`);
                 option.type = "button";
@@ -158,4 +162,5 @@ export function initializeChatActions() {
     });
 
     document.addEventListener("rpg:chat-state", updateControls);
+    document.addEventListener("rpg:layout", updateControls);
 }

@@ -93,6 +93,76 @@ def guess_year(text):
     return int(match.group(1)) if match else None
 
 
+def story_year(text):
+    """Год из игровой даты сюжета: «15 июня 1941 года, 22:00»."""
+
+    text = text or ""
+
+    if "до н" in text:
+        return None
+
+    match = re.search(r"(?<!\d)(\d{1,4})\s*(?:год|г\.)", text)
+    year = int(match.group(1)) if match else guess_year(text)
+
+    return year if year and 1 <= year <= 2100 else None
+
+
+def follow(data, game_time):
+    """Держава живёт по времени сюжета: дата и год берутся из игры."""
+
+    data["date"] = " ".join(str(game_time or "").split())[:60]
+
+    if data["setting"] != WORLD:
+        return
+
+    year = story_year(data["date"])
+
+    # Ручной выбор года держится, пока сюжет не перейдёт в другой год.
+    if year is None or year == data.get("story_year"):
+        return
+
+    data["story_year"] = year
+
+    if year != data["year"]:
+        move_to(data, year)
+
+
+def move_to(data, year):
+    """Переносит державу в другой год, сохраняя казну, законы и журнал."""
+
+    old, me = data["year"], data["country"]
+    available = choices({"setting": WORLD, "year": year})
+
+    if (old < 1946) == (year < 1946) and all(c in available for c in data["sides"]):
+        data["year"] = year
+        theme = theme_for(data)
+
+        for code, side in data["sides"].items():
+            side["name"] = side_name(data, theme, code)
+
+        war_orgs.ensure(data["world"], theme, data["sides"])
+    else:
+        state = data["sides"][me]["state"]
+        name = data["sides"][me]["name"]
+        fresh = build(WORLD, year, 0, me if me in available else "custom",
+                      data["name"] or name)
+
+        for key in ("bills", "log", "texts", "period", "story_turns",
+                    "story_year", "date"):
+            if key in data:
+                fresh[key] = data[key]
+
+        new = fresh["sides"][fresh["country"]]["state"]
+
+        for key in ("funds", *STATS):
+            new[key] = state[key]
+
+        data.clear()
+        data.update(fresh)
+
+    add_log(data, [f"📅 В истории наступил {year} год."])
+
+
 # ------------------------------------------------------------
 # Тема для эпохи или жанра
 # ------------------------------------------------------------
@@ -529,7 +599,9 @@ def step(data, die):
     events, notes = war_world.process(
         data["world"], theme, data["period"], players, die
     )
-    add_log(data, [f"— Период {data['period']} —", *events, *notes[me]])
+    moment = data.get("date") or (
+        f"{data['year']} год" if data["setting"] == WORLD else "Новый ход")
+    add_log(data, [f"— {moment} —", *events, *notes[me]])
     data["orders"] = {}
     data["period"] += 1
 
@@ -733,6 +805,7 @@ def change(user_id, story_id, operation):
         if not data:
             fail("NO_REALM", "Сначала выбери эпоху и сторону.")
 
+        follow(data, story.get("game_time"))
         catch_up(data, user_id, story_id, story["total_turns"])
         operation(data, roller(user_id, story_id, data))
         save(conn, story_id, data)
@@ -748,6 +821,9 @@ def setup(user_id, story_id, setting, year, era, country, name):
     with db() as conn:
         story = require_story(conn, user_id, story_id)
         data["story_turns"] = story["total_turns"]
+        # Выбранный игроком год не перебивается текущей датой сюжета.
+        data["date"] = str(story.get("game_time") or "")[:60]
+        data["story_year"] = story_year(data["date"])
         save(conn, story_id, data)
 
 
@@ -770,9 +846,13 @@ def view(user_id, story_id):
         story = require_story(conn, user_id, story_id)
         data = load(conn, story_id, lock=True)
 
-        if data and data["story_turns"] != story["total_turns"]:
+        if data:
+            before = json.dumps(data, ensure_ascii=False, sort_keys=True)
+            follow(data, story.get("game_time"))
             catch_up(data, user_id, story_id, story["total_turns"])
-            save(conn, story_id, data)
+
+            if json.dumps(data, ensure_ascii=False, sort_keys=True) != before:
+                save(conn, story_id, data)
 
     result = present(data) if data else {"configured": False}
     result["options"] = options(story)
@@ -801,7 +881,8 @@ def options(story):
 
     return {
         "setting": setting_for(story.get("genre")),
-        "year": guess_year(text) or realm_data.NOW,
+        "year": story_year(story.get("game_time"))
+        or guess_year(text) or realm_data.NOW,
         "settings": settings,
         "countries": [
             {
@@ -883,6 +964,7 @@ def present(data):
         "country": me,
         "name": name(me),
         "period": data["period"],
+        "date": data.get("date", ""),
         "labels": words,
         "government": government(data, theme),
         "stats": [[theme["stats"][key], state[key]] for key in STATS],
@@ -1018,6 +1100,15 @@ def summary(story_id):
 
         with db() as conn:
             data = load(conn, story_id)
+
+            if data:
+                row = conn.execute(
+                    "SELECT game_time FROM rpg_stories WHERE id = %s",
+                    (story_id,),
+                ).fetchone()
+
+                if row:
+                    follow(data, row["game_time"])
 
         return describe(data) if data else ""
     except Exception as error:

@@ -10,6 +10,7 @@ import { getChatState, sendAction, sendChoice } from "./chat.js";
 import { depthOn, toggleDepth } from "./depth.js";
 import { createGlobe, loadWorld } from "./globe.js";
 import { buildWorld } from "./gameworld.js";
+import { guessCountry, loadEra, snapshotFor, storyYear } from "./era.js";
 import { openRealm } from "./realm.js";
 import { setFullscreen } from "./screen.js";
 import { showToast } from "./app.js";
@@ -32,6 +33,8 @@ const SECTIONS = [
 ];
 const LAYERS = [["countries", "🌍 Страны"], ["people", "👥 Население"], ["gdp", "💰 Экономика"],
     ["relations", "🤝 Отношения"]];
+// Насколько продвинуть время одним нажатием.
+const STEPS = ["один час", "один день", "одна неделя", "один месяц", "один год", "десять лет"];
 const ORDERS = [
     ["Дипломатия", (name) => `Отправляю дипломатов в страну ${name} и предлагаю переговоры.`],
     ["Торговля", (name) => `Предлагаю стране ${name} торговое соглашение.`],
@@ -52,6 +55,7 @@ let picked = null;
 let tab = "overview";
 let cloudy = true;
 let orbit = false;
+let pace = 2;
 let loading = 0;
 
 const parts = {};
@@ -77,7 +81,13 @@ function button(text, handler, className = "") {
     return node;
 }
 
-const isEarth = () => world !== null && world === earth;
+const isEarth = () => world !== null && (world === earth || world.history === true);
+
+// Год берётся из игровой даты сюжета, а если её нет — из настроек державы.
+function currentYear() {
+    return storyYear(getChatState().game?.game_time) ??
+        (realm?.configured && realm.setting === "world" ? realm.year : null);
+}
 
 // ------------------------------------------------------------
 // Отношения с державой игрока
@@ -138,10 +148,29 @@ function renderRail() {
 }
 
 function renderBanner() {
-    const text = realm?.configured
-        ? `${realm.government.era} · период ${realm.period}`
-        : "★ Выбери эпоху и сторону";
-    parts.banner.textContent = text;
+    const date = getChatState().game?.game_time || realm?.date ||
+        (realm?.configured ? realm.government.era : "");
+    parts.date.textContent = date || "★ Выбери эпоху и сторону";
+
+    const step = el("span", "", STEPS[pace]);
+    step.dataset.noDot = "";
+    parts.clock.replaceChildren(
+        button("−", () => changePace(-1), "gm-slower"),
+        step,
+        button("+", () => changePace(1), "gm-faster"),
+        button("⏩ Пропустить", skipTime, "gm-skip"));
+    parts.clock.querySelector(".gm-skip").disabled = getChatState().busy || !getChatState().game?.started;
+}
+
+function changePace(step) {
+    pace = Math.max(0, Math.min(STEPS.length - 1, pace + step));
+    renderBanner();
+}
+
+function skipTime() {
+    const chat = getChatState();
+    if (chat.busy || !chat.game?.started) return;
+    sendAction(`Проходит ${STEPS[pace]}. Перемотай время вперёд на этот срок и покажи, что изменилось в мире.`);
 }
 
 function chronicle() {
@@ -191,9 +220,16 @@ function order(text) {
     input.focus();
 }
 
+const titleOf = (country) => country.name || country.en || "Без названия";
+
 function countryFacts(country) {
     const cities = world.cities.filter((city) => city[4] === country.id);
     const capital = cities.find((city) => city[3]);
+
+    if (world.history) {
+        return [card("Столица", capital ? capital[0] : "нет на карте"),
+            card("Карта", world.year < 0 ? `${-world.year} год до н. э.` : `${world.year} год`)];
+    }
 
     if (!isEarth()) {
         return tab === "region"
@@ -230,7 +266,7 @@ function renderPanel() {
 
     const kind = relation(country);
     const title = el("div", "gm-row");
-    const name = el("h3", "", country.name);
+    const name = el("h3", "", titleOf(country));
     name.dataset.noDot = "";
     title.append(name, button("×", () => {
         picked = null;
@@ -253,12 +289,12 @@ function renderPanel() {
         nodes.push(...realm.stats.map(([label, value]) => meter(label, value)));
     }
 
-    if (isEarth() && realm?.configured && realm.year < 2010) {
-        nodes.push(el("p", "gm-muted", "Справка и границы на карте — наших дней."));
+    if (world.history) {
+        nodes.push(el("p", "gm-muted", "Исторические границы приблизительные."));
     }
 
     if (kind !== "mine") {
-        nodes.push(...ORDERS.map(([text, make]) => button(text, () => order(make(country.name)), "gm-wide")));
+        nodes.push(...ORDERS.map(([text, make]) => button(text, () => order(make(titleOf(country))), "gm-wide")));
     }
 
     const favorites = read(FAVORITE_KEY, []);
@@ -300,7 +336,7 @@ function renderTalk() {
 }
 
 function renderBars() {
-    const list = isEarth() ? LAYERS : LAYERS.filter(([key]) => key !== "people" && key !== "gdp");
+    const list = world === earth ? LAYERS : LAYERS.filter(([key]) => key !== "people" && key !== "gdp");
     if (!list.some(([key]) => key === layer)) layer = "countries";
 
     parts.layers.replaceChildren(...list.map(([key, text]) => button(text, () => {
@@ -324,9 +360,9 @@ function renderBars() {
             toggleDepth();
             renderBars();
         }, "gm-extra"),
-        button("−", () => globe.zoom(1 / 1.3)),
+        button("🔍−", () => globe.zoom(1 / 1.3)),
         button("Моя страна", () => focusMine(), "gm-extra"),
-        button("+", () => globe.zoom(1.3)),
+        button("🔍+", () => globe.zoom(1.3)),
         button(mode === "full" ? "⤡ Свернуть" : "⤢ Весь экран",
             () => setMode(mode === "full" ? "window" : "full")),
         button("✕", () => setMode("off"))
@@ -362,17 +398,19 @@ function build() {
     root.setAttribute("aria-label", "Карта мира");
 
     for (const name of ["stage", "rail", "banner", "panel", "news", "tools", "layers", "talk"]) {
-        parts[name] = el(name === "banner" ? "button" : "div", `gm-${name}`);
+        parts[name] = el("div", `gm-${name}`);
         root.append(parts[name]);
     }
+
+    parts.date = button("", () => openRealm(), "gm-date");
+    parts.date.dataset.noDot = "";
+    parts.clock = el("div", "gm-clock");
+    parts.banner.append(parts.date, parts.clock);
 
     // Обе полосы кнопок стоят одна над другой и не перекрываются при переносе.
     parts.dock = el("div", "gm-dock");
     parts.dock.append(parts.tools, parts.layers);
     root.append(parts.dock);
-
-    parts.banner.type = "button";
-    parts.banner.addEventListener("click", () => openRealm());
 
     const details = el("details", "gm-reply");
     details.append(el("summary", "", "Ответ мастера"));
@@ -406,6 +444,7 @@ function build() {
     const line = el("div", "gm-line");
     line.append(parts.input, parts.send);
     parts.talk.append(details, line);
+    parts.reply = details;
 
     new ResizeObserver(() => globe?.redraw()).observe(parts.stage);
     window.addEventListener("rpg:depth", () => globe && renderBars());
@@ -440,13 +479,17 @@ async function load() {
 
     const setting = realm?.configured ? realm.setting : realm?.options?.setting;
     const onEarth = !setting || setting === "world";
+    const year = onEarth ? currentYear() : null;
+    const era = onEarth ? snapshotFor(year) : null;
     const names = realm?.configured
         ? [[realm.country, realm.name], ...realm.sides].map(([code, name]) => [code, name.replace(/^[^\p{L}]+/u, "")])
         : [];
-    const key = onEarth ? "earth" : `${storyId}:${setting}:${names.map(([code]) => code).join()}`;
+    const key = onEarth ? `earth:${era || "now"}` : `${storyId}:${setting}:${names.map(([code]) => code).join()}`;
+    let map = null;
 
     try {
-        if (onEarth) earth ||= await loadWorld();
+        if (era) map = await loadEra(era);
+        else if (onEarth) map = earth ||= await loadWorld();
     } catch {
         showToast("Карта не загрузилась. Проверь интернет.", "error");
         return;
@@ -459,7 +502,7 @@ async function load() {
         picked = null;
         worldKey = key;
         realmStory = storyId;
-        world = onEarth ? earth : buildWorld(`${storyId}:${setting}`, names, realm.regions || []);
+        world = onEarth ? map : buildWorld(`${storyId}:${setting}`, names, realm.regions || []);
         const canvas = el("canvas");
         canvas.setAttribute("aria-label", "Глобус");
         parts.stage.replaceChildren(canvas);
@@ -473,7 +516,10 @@ async function load() {
         globe.setClouds(cloudy);
         globe.setLayer(layer);
         if (orbit) globe.start();
-        const mine = world.countries.find((country) => relation(country) === "mine");
+        // Без настроенной державы карта смотрит на страну героя.
+        const hero = ISO[guessCountry(getChatState().messages.find((m) => m.role === "user")?.content)];
+        const mine = world.countries.find((country) => relation(country) === "mine") ||
+            world.countries.find((country) => country.id === hero);
         if (mine) globe.focus(mine);
         globe.focus(null);
     }
@@ -492,6 +538,9 @@ function setMode(next, remember = true) {
     byId("page-chat")?.classList.toggle("has-map", mode === "window");
     byId("chat-map")?.setAttribute("aria-pressed", String(mode !== "off"));
     place();
+    // На широком экране варианты действий сразу открыты справа.
+    if (mode === "full" && window.matchMedia("(min-width: 1100px)").matches) parts.reply.open = true;
+    document.dispatchEvent(new CustomEvent("rpg:layout"));
 
     if (remember && (mode === "full") !== (before === "full")) setFullscreen(mode === "full");
 
@@ -517,6 +566,7 @@ export function initializeGameMap() {
             if (mode !== "off") {
                 mode = "off";
                 root.hidden = true;
+                byId("page-chat")?.classList.remove("has-map");
             }
             return;
         }
@@ -533,6 +583,19 @@ export function initializeGameMap() {
     document.addEventListener("close", (event) => {
         if (event.target.getAttribute?.("aria-label") === "Государство" && mode !== "off") load();
     }, true);
+
+    // Клавиши + и − меняют скорость времени, пробел пропускает выбранный срок.
+    document.addEventListener("keydown", (event) => {
+        if (mode === "off" || event.ctrlKey || event.metaKey || event.altKey ||
+            event.target.closest?.("input, textarea, select, dialog")) return;
+
+        if (event.key === "+" || event.key === "=") changePace(1);
+        else if (event.key === "-") changePace(-1);
+        else if (event.key === " " && event.target === document.body) {
+            event.preventDefault();
+            skipTime();
+        }
+    });
 
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && mode === "full" && !document.querySelector("dialog[open]")) {

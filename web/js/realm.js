@@ -10,6 +10,7 @@ import { CONFIG } from "./config.js";
 import { getChatState } from "./chat.js";
 import { showToast } from "./app.js";
 import { byId, el } from "./ui.js";
+import { guessCountry } from "./era.js";
 
 const RESOLUTIONS = {
     condemn: "Осуждение",
@@ -136,6 +137,8 @@ function setupForm() {
     const titles = options.settings.map((item) => [item.code, item.title]);
     const settingSearch = input("🔎 Поиск набора: пираты, космос, история…", 30);
     const setting = select(titles, data.configured ? data.setting : options.setting);
+    // Пока держава не выбрана, подсказываем страну по герою истории.
+    const hero = guessCountry(getChatState().messages.find((message) => message.role === "user")?.content);
     const year = input("Год, например 1941", 4, "number");
     year.min = "1";
     year.max = "2100";
@@ -190,7 +193,7 @@ function setupForm() {
         lastSetting = setting.value;
 
         const word = countrySearch.value.trim().toLowerCase();
-        const before = country.value || (data.configured ? data.country : "");
+        const before = country.value || (data.configured ? data.country : hero);
         const found = countries().filter(([, text]) => text.toLowerCase().includes(word));
         refill(country, found, before);
         name.hidden = country.value !== "custom";
@@ -427,7 +430,7 @@ function billsBlock() {
     const text = area("Что меняет этот акт", 600);
     const list = data.bills.map((bill) => {
         const node = el("div", "sheet-item");
-        node.append(line(`${data.bill_types[bill.type]} «${bill.title}» (период ${bill.period}). ${bill.text}`),
+        node.append(line(`${data.bill_types[bill.type]} «${bill.title}» (ход ${bill.period}). ${bill.text}`),
             button("Отменить", () => {
                 if (window.confirm(`Отменить «${bill.title}»?`)) {
                     send("/repeal", { title: bill.title }, "Отменено");
@@ -462,14 +465,14 @@ function reformsBlock() {
     });
     const question = area("Свой вопрос на голосование", 150);
     const vote = data.referendum
-        ? [line("🗳 Голосование назначено, итог в следующем периоде.")]
+        ? [line("🗳 Голосование назначено, итог на следующем ходу.")]
         : [button("Вотум доверия власти", () => act("ref_confidence")),
             question,
             button(`Назначить свой вопрос (${data.question_cost})`,
                 () => act("ref_custom", "", question.value))];
 
     return [
-        block("reforms", "🏗 Реформы", line("Реформа занимает 2 периода и даёт +6 к показателю."), ...rows),
+        block("reforms", "🏗 Реформы", line("Реформа занимает 2 хода и даёт +6 к показателю."), ...rows),
         block("referendum", `🗳 ${data.labels.referendum}`, ...vote)
     ];
 }
@@ -514,7 +517,7 @@ function armyBlock() {
         counts[code].min = "0";
         counts[code].max = "10";
         counts[code].value = String(data.orders.build?.[code] || 0);
-        return field(`${unit.name}: есть ${unit.have}; цена ${unit.cost}, периодов ${unit.turns}, сила ${unit.power}`,
+        return field(`${unit.name}: есть ${unit.have}; цена ${unit.cost}, ходов ${unit.turns}, сила ${unit.power}`,
             counts[code]);
     });
     const region = select([["", "Не наступать"], ...data.regions.filter((item) => !item.mine)
@@ -532,7 +535,7 @@ function armyBlock() {
 
     return block("army", "⚔️ Силы, производство и карта", map, ...units,
         field(data.attack, region), field("Какими силами", force),
-        ...data.queue.map(([name, count, ready]) => line(`🏭 ${name} ×${count} — к периоду ${ready}`)),
+        ...data.queue.map(([name, count, ready]) => line(`🏭 ${name} ×${count} — к ходу ${ready}`)),
         button("Сохранить приказы", () => {
             const build = {};
 
@@ -542,7 +545,7 @@ function armyBlock() {
             }
 
             send("/orders", { build, attack: region.value, force: Number(force.value) },
-                "Приказы исполнятся в следующем периоде");
+                "Приказы исполнятся на следующем ходу");
         }));
 }
 
@@ -551,10 +554,10 @@ function panel() {
 
     return [
         el("h3", "", data.name),
-        line(`${data.government.era} · период ${data.period}`),
+        line(data.date ? `📅 ${data.date}` : data.government.era),
         el("p", "war-stats", data.stats.map(([title, value]) => `${title} ${value}`).join(" · ")),
         el("p", "war-stats", `${data.money}: ${data.funds} (доход ${income})`),
-        button("⏭ Следующий период", () => send("/next", {}, "Период прошёл")),
+        button("⏭ Следующий ход державы", () => send("/next", {}, "Ход державы сделан")),
         block("log", "📰 Журнал событий",
             ...(data.log.length ? [...data.log].reverse().map(line) : [line("Пока событий нет.")])),
         advisorsBlock(),

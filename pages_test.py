@@ -86,6 +86,44 @@ class PagesTests(unittest.TestCase):
             self.assertGreater(cells, 0)
             self.assertTrue(fort)
 
+    def test_era_maps_exist_and_are_in_russian(self):
+        era = read("web", "js", "era.js")
+        self.assertIn('@app.get("/history/<path:name>")', read("bot.py"))
+
+        for key in ("bc500", "1900", "1938", "1941", "1945", "1960", "2010"):
+            self.assertIn(f'"{key}"', era)
+            world = json.loads(read("web", "history", f"{key}.json"))
+            self.assertGreater(len(world["countries"]), 60)
+
+        names = {c["name"] for c in json.loads(
+            read("web", "history", "1900.json"))["countries"]}
+        self.assertIn("Российская империя", names)
+        self.assertIn("Османская империя", names)
+
+        war = {c["name"] for c in json.loads(
+            read("web", "history", "1941.json"))["countries"]}
+        self.assertIn("Франция (под Германией)", war)
+        self.assertNotIn("Латвия", war)
+
+    @unittest.skipUnless(shutil.which("node"), "нет node")
+    def test_year_picks_the_right_map(self):
+        script = """
+            const e = await import("./era.mjs");
+            const dates = ["15 июня 1941 года, 22:00", "1900 год", "1 марта 1943 г.",
+                "24 декабря 1991 года", "44 год до н. э.", "12.05.2026 10:00", "Утро"];
+            console.log(JSON.stringify(dates.map((d) => [e.storyYear(d), e.snapshotFor(e.storyYear(d))])));
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copy(os.path.join(ROOT, "web", "js", "era.js"),
+                        os.path.join(folder, "era.mjs"))
+            done = subprocess.run(
+                ["node", "--input-type=module", "-e", script],
+                cwd=folder, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), [
+            [1941, "1941"], [1900, "1900"], [1943, "1941"], [1991, "1960"],
+            [-44, "bc500"], [2026, None], [None, None]])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

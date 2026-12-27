@@ -130,6 +130,7 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
     function color(country, index) {
         const custom = colorOf?.(country, layer);
         if (custom) return custom;
+        if (layer === "countries" && country.color) return country.color;
         if (layer !== "people" && layer !== "gdp") return PALETTE[index % PALETTE.length];
 
         const value = layer === "people" ? country.people : country.gdp;
@@ -230,7 +231,7 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
         context.lineWidth = 3;
 
         for (const country of named) {
-            if (country !== selected && size(country) * near < 90) continue;
+            if (!country.name || (country !== selected && size(country) * near < 90)) continue;
             const [x, y, front] = project(country.label[0], country.label[1]);
             if (!front) continue;
             const high = Math.min(16, 9 + near * 2);

@@ -169,6 +169,35 @@ class RealmTests(unittest.TestCase):
     def test_year_is_read_from_the_story(self):
         self.assertEqual(realm.guess_year("Начинай 1941 год, 22 июня"), 1941)
         self.assertIsNone(realm.guess_year("Просто сказка"))
+        self.assertEqual(realm.story_year("15 июня 1941 года, 22:00"), 1941)
+        self.assertEqual(realm.story_year("882 год, утро"), 882)
+        self.assertIsNone(realm.story_year("44 год до н. э."))
+        self.assertIsNone(realm.story_year("Утро"))
+
+    def test_state_follows_the_story_date(self):
+        data = realm.build("world", 1991, 0, "ru", "")
+        data["story_turns"] = 0
+        data["sides"]["ru"]["state"]["funds"] = 777
+        data["bills"].append({"type": "law", "title": "О связи", "text": "т", "period": 1})
+
+        realm.follow(data, "15 июня 1941 года, 22:00")
+        self.assertEqual(data["year"], 1941)
+        self.assertEqual(data["sides"]["ru"]["name"], "СССР")
+        self.assertEqual(data["sides"]["ru"]["state"]["funds"], 777)
+        self.assertEqual(len(data["bills"]), 1)
+        self.assertEqual(realm.present(data)["date"], "15 июня 1941 года, 22:00")
+
+        realm.step(data, die(10))
+        self.assertIn("— 15 июня 1941 года, 22:00 —", data["log"])
+        self.assertFalse(any("Период" in line for line in data["log"]))
+
+        # Любая пара лет даёт рабочее состояние.
+        for year in (1, 882, 1700, 1812, 1914, 1945, 1946, 2026, 2100, 1941):
+            realm.follow(data, f"{year} год")
+            self.assertEqual(data["year"], year)
+            realm.present(data)
+            realm.describe(data)
+            realm.step(data, die(20))
 
 
 if __name__ == "__main__":
