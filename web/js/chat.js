@@ -177,7 +177,8 @@ function renderMessages({ keepPosition = false, pending = "" } = {}) {
 
     nodes.push(...chat.messages.map(renderMessage));
 
-    if (chat.loading) {
+    // Уже показанные ходы обновляются молча, без надписи под ними.
+    if (chat.loading && !chat.messages.length) {
         nodes.push(el("p", "chat-note", "Загружаем историю…"));
     } else if (!chat.messages.length && !pending && chat.game && !chat.game.started) {
         nodes.push(el("p", "chat-note", "Напишите первое действие, чтобы начать приключение."));

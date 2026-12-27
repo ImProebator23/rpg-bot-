@@ -94,6 +94,7 @@ function field(label, node) {
 
 function block(key, title, ...nodes) {
     const node = el("details", "war-block");
+    node.dataset.key = key;
     node.open = opened.get(key) || false;
     node.addEventListener("toggle", () => opened.set(key, node.open));
     node.append(el("summary", "", title), ...nodes);
@@ -594,7 +595,8 @@ function ensureDialog() {
     document.body.append(dialog);
 }
 
-async function open() {
+// Вызывается и с карты: тогда сразу раскрывается нужный раздел.
+export async function openRealm(section = "") {
     const current = getChatState().storyId;
     if (!current || busy) return;
 
@@ -605,6 +607,8 @@ async function open() {
         query = "";
     }
 
+    if (section) opened.set(section, true);
+
     storyId = current;
     choosing = false;
     busy = true;
@@ -613,6 +617,7 @@ async function open() {
         data = await api.get(path());
         render();
         dialog.showModal();
+        dialog.querySelector(`[data-key="${CSS.escape(section)}"]`)?.scrollIntoView({ block: "start" });
     } catch (error) {
         showToast(error.message, "error");
     } finally {
@@ -621,7 +626,7 @@ async function open() {
 }
 
 export function initializeRealm() {
-    byId("chat-realm")?.addEventListener("click", open);
+    byId("chat-realm")?.addEventListener("click", () => openRealm());
 
     document.addEventListener("rpg:chat-state", () => {
         const control = byId("chat-realm");

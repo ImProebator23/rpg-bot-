@@ -13,6 +13,7 @@ CSS_FILES = (
     "style.css",
     "animations.css",
     "mobile.css",
+    "gamemap.css",
 )
 
 JS_FILES = (

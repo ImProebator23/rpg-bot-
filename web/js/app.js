@@ -50,6 +50,7 @@ import { initializeSheet } from "./sheet.js";
 import { initializeCoop } from "./coop.js";
 import { initializeShop } from "./shop.js";
 import { initializeRealm } from "./realm.js";
+import { initializeGameMap } from "./gamemap.js";
 import { initializeScene } from "./scene3d.js";
 import { registerOffline } from "./pwa.js";
 import { punctuate } from "./punctuate.js";
@@ -1081,6 +1082,7 @@ async function startApplication() {
     initializeCoop();
     initializeShop();
     initializeRealm();
+    initializeGameMap();
     initializeScene();
     registerOffline();
     punctuate(document.body);

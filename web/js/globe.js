@@ -44,6 +44,9 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
     const pointers = new Map();
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let layer = "countries";
+    let colorOf = null;
+    let clouds = false;
+    let drift = 0;
     let selected = null;
     let width = 0;
     let height = 0;
@@ -106,8 +109,28 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
         return [((lon / RAD + 540) % 360) - 180, lat / RAD];
     }
 
+    // Облака стоят на одних местах при каждом запуске: без случайных чисел.
+    const puffs = Array.from({ length: 260 }, (_, i) => {
+        const band = [8, -48, 45, -12, 62][i % 5];
+        return [((i * 137.508) % 360) - 180, band + Math.sin(i * 2.3) * 9, 3 + (i % 7)];
+    });
+
+    function drawClouds(r) {
+        context.fillStyle = "rgba(235, 242, 255, .045)";
+
+        for (const [lon, lat, size] of puffs) {
+            const [x, y, front] = project(((lon + drift + 540) % 360) - 180, lat);
+            if (!front) continue;
+            context.beginPath();
+            context.ellipse(x, y, (r * size) / 70, (r * size) / 160, -0.25, 0, Math.PI * 2);
+            context.fill();
+        }
+    }
+
     function color(country, index) {
-        if (layer === "countries") return PALETTE[index % PALETTE.length];
+        const custom = colorOf?.(country, layer);
+        if (custom) return custom;
+        if (layer !== "people" && layer !== "gdp") return PALETTE[index % PALETTE.length];
 
         const value = layer === "people" ? country.people : country.gdp;
         const top = layer === "people" ? 9.2 : 7.4;
@@ -178,12 +201,44 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
 
         world.countries.forEach((country, index) => {
             context.fillStyle = country === selected ? "#f4e3a1" : color(country, index);
-            context.strokeStyle = country === selected ? "#ffffff" : "rgba(8, 14, 26, .75)";
+            // В выдуманных мирах страна сложена из клеток: швы не показываются.
+            context.strokeStyle = country === selected ? "#ffffff"
+                : world.seamless ? context.fillStyle : "rgba(8, 14, 26, .75)";
             country.rings.forEach(drawRing);
         });
 
+        if (clouds && ball) drawClouds(r);
         context.textAlign = "center";
         const near = ball ? r / 260 : flatScale() / 3;
+        const taken = [];
+
+        // Подпись ставится только на свободное место, чтобы названия не слипались.
+        function free(x, y, wide, high) {
+            const box = [x - wide / 2, y - high, x + wide / 2, y + 2];
+            if (taken.some((other) => box[0] < other[2] && box[2] > other[0] &&
+                box[1] < other[3] && box[3] > other[1])) return false;
+            taken.push(box);
+            return true;
+        }
+
+        const size = (country) => country.rings.reduce((sum, ring) => sum + ring.length, 0);
+        const named = [...world.countries].sort((one, two) =>
+            (two === selected) - (one === selected) || size(two) - size(one));
+
+        context.fillStyle = "#ffffff";
+        context.strokeStyle = "rgba(0, 0, 0, .65)";
+        context.lineWidth = 3;
+
+        for (const country of named) {
+            if (country !== selected && size(country) * near < 90) continue;
+            const [x, y, front] = project(country.label[0], country.label[1]);
+            if (!front) continue;
+            const high = Math.min(16, 9 + near * 2);
+            context.font = `600 ${high}px system-ui, sans-serif`;
+            if (!free(x, y, context.measureText(country.name).width, high)) continue;
+            context.strokeText(country.name, x, y);
+            context.fillText(country.name, x, y);
+        }
 
         for (const [name, lon, lat, capital] of world.cities) {
             if (!capital && near < 1.6) continue;
@@ -199,22 +254,8 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
             if (capital && near > 1.8) {
                 context.font = "11px system-ui, sans-serif";
                 context.fillStyle = "rgba(255, 255, 255, .85)";
-                context.fillText(name, x, y - 6);
+                if (free(x, y - 6, context.measureText(name).width, 11)) context.fillText(name, x, y - 6);
             }
-        }
-
-        context.fillStyle = "#ffffff";
-        context.strokeStyle = "rgba(0, 0, 0, .65)";
-        context.lineWidth = 3;
-
-        for (const country of world.countries) {
-            const big = country.rings.reduce((sum, ring) => sum + ring.length, 0);
-            if (country !== selected && big * near < 90) continue;
-            const [x, y, front] = project(country.label[0], country.label[1]);
-            if (!front) continue;
-            context.font = `600 ${Math.min(16, 9 + near * 2)}px system-ui, sans-serif`;
-            context.strokeText(country.name, x, y);
-            context.fillText(country.name, x, y);
         }
 
         if (ball) {
@@ -234,6 +275,7 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
         if (time - previous < 50) return;
         previous = time;
         view.lon = ((view.lon + 0.35 + 540) % 360) - 180;
+        drift = (drift + 0.12) % 360;
         draw();
     }
 
@@ -324,6 +366,21 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
     return {
         redraw,
         zoom,
+        setColorer(value) {
+            colorOf = value;
+            draw();
+        },
+        setClouds(value) {
+            clouds = value;
+            draw();
+        },
+        destroy() {
+            spin = false;
+            motion();
+            window.removeEventListener("resize", redraw);
+            window.removeEventListener("rpg:depth", redraw);
+            document.removeEventListener("visibilitychange", motion);
+        },
         setLayer(value) {
             layer = value;
             draw();

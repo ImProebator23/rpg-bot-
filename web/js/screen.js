@@ -23,7 +23,7 @@ function fullscreenControl() {
     const app = globalThis.Telegram?.WebApp;
 
     if (inTelegram() && app.isVersionAtLeast?.("8.0")) {
-        return () => (app.isFullscreen ? app.exitFullscreen() : app.requestFullscreen());
+        return () => (app.isFullscreen ? app.exitFullscreen?.() : app.requestFullscreen?.());
     }
 
     if (!document.fullscreenEnabled) return null;
@@ -31,6 +31,14 @@ function fullscreenControl() {
     return () => (document.fullscreenElement
         ? document.exitFullscreen()
         : document.documentElement.requestFullscreen()).catch(() => {});
+}
+
+/** Полный экран по желанию (кнопка на карте). */
+export function setFullscreen(on) {
+    const app = globalThis.Telegram?.WebApp;
+    const active = inTelegram() ? Boolean(app?.isFullscreen) : Boolean(document.fullscreenElement);
+
+    if (active !== on) fullscreenControl()?.();
 }
 
 function loginDialog() {

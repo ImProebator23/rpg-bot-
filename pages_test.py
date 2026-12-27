@@ -2,6 +2,8 @@
 
 import json
 import os
+import shutil
+import subprocess
 import unittest
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +46,40 @@ class PagesTests(unittest.TestCase):
         for country in world["countries"]:
             self.assertTrue(country["name"])
             self.assertTrue(all(len(r) % 2 == 0 for r in country["rings"]))
+
+    def test_chat_map_is_wired(self):
+        self.assertIn('id="chat-map"', read("web", "index.html"))
+        self.assertIn("css/gamemap.css", read("web", "index.html"))
+        self.assertIn("initializeGameMap()", read("web", "js", "app.js"))
+
+    @unittest.skipUnless(shutil.which("node"), "нет node")
+    def test_fiction_worlds_are_stable_and_playable(self):
+        script = """
+            const {buildWorld} = await import("./web/js/gameworld.js");
+            const sides = [["a", "Альфа"], ["b", "Бета"], ["c", "Гамма"]];
+            const out = [];
+            for (let i = 0; i < 300; i += 1) {
+                const world = buildWorld(`story-${i}`, sides, [{name: "Форт", owner: "⚑ Бета"}]);
+                const again = buildWorld(`story-${i}`, sides, [{name: "Форт", owner: "⚑ Бета"}]);
+                const bad = world.countries.some((c) => c.label.some((n) => !Number.isFinite(n)) ||
+                    c.rings.some((r) => r.length !== 8 || r.some((n) => !Number.isFinite(n))));
+                out.push([bad, JSON.stringify(world) === JSON.stringify(again),
+                    world.countries.length, world.countries[0].rings.length,
+                    world.cities.some((city) => city[0] === "Форт" && city[4] === "b")]);
+            }
+            console.log(JSON.stringify(out));
+        """
+        done = subprocess.run(
+            ["node", "--experimental-default-type=module", "--input-type=module", "-e", script],
+            cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+        for bad, same, countries, cells, fort in json.loads(done.stdout):
+            self.assertFalse(bad)
+            self.assertTrue(same)
+            self.assertEqual(countries, 12)
+            self.assertGreater(cells, 0)
+            self.assertTrue(fort)
 
 
 if __name__ == "__main__":
