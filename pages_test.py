@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -55,7 +56,7 @@ class PagesTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "нет node")
     def test_fiction_worlds_are_stable_and_playable(self):
         script = """
-            const {buildWorld} = await import("./web/js/gameworld.js");
+            const {buildWorld} = await import("./gameworld.mjs");
             const sides = [["a", "Альфа"], ["b", "Бета"], ["c", "Гамма"]];
             const out = [];
             for (let i = 0; i < 300; i += 1) {
@@ -69,9 +70,13 @@ class PagesTests(unittest.TestCase):
             }
             console.log(JSON.stringify(out));
         """
-        done = subprocess.run(
-            ["node", "--experimental-default-type=module", "--input-type=module", "-e", script],
-            cwd=ROOT, capture_output=True, text=True, timeout=120)
+        # Копия с расширением .mjs читается любой версией node.
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copy(os.path.join(ROOT, "web", "js", "gameworld.js"),
+                        os.path.join(folder, "gameworld.mjs"))
+            done = subprocess.run(
+                ["node", "--input-type=module", "-e", script],
+                cwd=folder, capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
 
         for bad, same, countries, cells, fort in json.loads(done.stdout):
