@@ -227,3 +227,29 @@
 @media (min-width: 861px) {
     .chat-page { height: calc(100dvh - var(--topbar-height) - var(--safe-top) - var(--content-safe-top) - 26px); }
 }
+
+/* Дата и перемотка стоят в свободном месте и не налезают на карточку страны. */
+.game-map .gm-banner { left: 82px; right: 8px; transform: none; max-width: none; }
+.game-map.has-panel .gm-banner { right: 266px; }
+
+@media (min-width: 1100px) {
+    .game-map.is-full .gm-banner { left: 82px; right: 356px; max-width: none; }
+    .game-map.is-full.has-panel .gm-banner { left: 340px; }
+}
+
+@media (max-width: 900px) {
+    .game-map .gm-banner, .game-map.has-panel .gm-banner { right: 8px; }
+    .game-map:not(.is-full) .gm-banner { left: 8px; }
+    .game-map .gm-panel { top: calc(84px + var(--gm-top, 0px)); }
+}
+
+/* В окне карточка страны занимает всю высоту, кнопки карты отодвигаются. */
+@media (min-width: 901px) {
+    .game-map:not(.is-full) .gm-panel { max-height: calc(100% - 16px); }
+    .game-map:not(.is-full).has-panel .gm-dock { right: 266px; max-width: calc(100% - 358px); }
+}
+
+/* Узкая боковая панель: длинные названия разделов помещаются в строку. */
+@media (min-width: 861px) and (max-width: 1099px) {
+    .sidebar .nav-item { gap: 8px; padding-left: 8px; padding-right: 6px; font-size: 13px; }
+}

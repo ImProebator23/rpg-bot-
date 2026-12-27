@@ -107,6 +107,122 @@ def story_year(text):
     return year if year and 1 <= year <= 2100 else None
 
 
+# Кем играет человек: имя в начале текста, «я — …» или «играю за …».
+_LEADERS = {
+    "de": r"гитлер|бисмарк|кайзер",
+    "ru": r"сталин|ленин|хрущ[её]в|брежнев|горбач[её]в|ельцин|путин"
+          r"|п[её]тр (?:i|перв\w+)|екатерин|иван грозн\w+|николай (?:ii|втор\w+)",
+    "uk": r"черчилл|чемберлен|тэтчер|королева виктория",
+    "us": r"рузвельт|трумэн|кеннеди|линкольн|рейган|трамп|джордж вашингтон",
+    "fr": r"наполеон|де голл|людовик",
+    "it": r"муссолини",
+    "cn": r"мао(?: цзэдун)?|дэн сяопин|си цзиньпин",
+    "jp": r"хирохито|тодзио",
+    "tr": r"ататюрк|эрдоган",
+}
+_LANDS = {
+    "de": r"германи|третий рейх|рейх", "ru": r"росси|ссср|советск|русь",
+    "us": r"сша|америк", "uk": r"британи|великобритани|англи", "fr": r"франци",
+    "it": r"итали", "cn": r"кита", "jp": r"япони", "tr": r"турци|османск",
+}
+_TITLES = (
+    r"(?:(?:адольф|иосиф|виссарионович|уинстон|франклин|бенито|шарль|владимир"
+    r"|борис|михаил|леонид|никита|гарри|гарольд|джон|авраам|отто|фюрер|канцлер"
+    r"|президент|император|царь|король|товарищ|генсек|вождь|сэр)(?:а|ом|у)?\s+)*"
+)
+_END = r"(?:ь|ем|ым|ом|ой|а|у|я|ю|е|ы|и)?(?!\w)"
+
+
+def hero_country(text):
+    """Код страны героя или пустая строка, если он не назван явно."""
+
+    text = " ".join(str(text or "").lower().split())[:600]
+    found = []
+
+    for code, names in _LEADERS.items():
+        name = f"{_TITLES}(?:{names}){_END}"
+
+        for pattern in (
+            rf"^\W*{name}(?=\s*(?:[.,:;!—–-]|$|начина))",
+            rf"(?<!\w)(?:я|ты|играю за|играть за|в роли|за роль)\s*[—–:-]?\s*{name}",
+        ):
+            match = re.search(pattern, text)
+
+            if match:
+                found.append((match.start(), code))
+
+    for code, lands in _LANDS.items():
+        match = re.search(
+            rf"(?<!\w)(?:игра\w+ за|за страну|управля\w+|возглавля\w+|правлю)"
+            rf"\s+(?:{lands})", text)
+
+        if match:
+            found.append((match.start(), code))
+
+    return min(found)[1] if found else ""
+
+
+def story_hero(conn, story):
+    """Страна героя по первому действию игрока, названию и описанию."""
+
+    row = conn.execute(
+        "SELECT content FROM rpg_messages WHERE story_id = %s "
+        "AND role = 'user' ORDER BY turn_number LIMIT 1",
+        (story["id"],),
+    ).fetchone()
+
+    for text in (row["content"] if row else "",
+                 story.get("description"), story.get("title")):
+        code = hero_country(text)
+
+        if code:
+            return code
+
+    return ""
+
+
+def take_side(data, hero):
+    """Ставит игрока за страну героя, если он сам не выбрал другую."""
+
+    if (
+        data["setting"] != WORLD or not hero or data.get("picked")
+        or data["country"] == hero or not period_of(hero, data["year"])
+    ):
+        return False
+
+    fresh = build(WORLD, data["year"], 0, hero, "")
+
+    for key in ("bills", "log", "texts", "period", "story_turns",
+                "story_year", "date"):
+        if key in data:
+            fresh[key] = data[key]
+
+    data.clear()
+    data.update(fresh)
+    add_log(data, [f"👤 Ты играешь за: {data['sides'][hero]['name']}."])
+
+    return True
+
+
+def start_from_story(story, hero):
+    """Держава сразу по сюжету: год из игровой даты, страна по герою."""
+
+    year = story_year(story.get("game_time"))
+
+    if (
+        setting_for(story.get("genre")) != WORLD or not year
+        or not hero or not period_of(hero, year)
+    ):
+        return None
+
+    data = build(WORLD, year, 0, hero, "")
+    data["date"] = str(story["game_time"])[:60]
+    data["story_year"] = year
+    data["story_turns"] = story["total_turns"]
+
+    return data
+
+
 def follow(data, game_time):
     """Держава живёт по времени сюжета: дата и год берутся из игры."""
 
@@ -806,6 +922,7 @@ def change(user_id, story_id, operation):
             fail("NO_REALM", "Сначала выбери эпоху и сторону.")
 
         follow(data, story.get("game_time"))
+        take_side(data, story_hero(conn, story))
         catch_up(data, user_id, story_id, story["total_turns"])
         operation(data, roller(user_id, story_id, data))
         save(conn, story_id, data)
@@ -821,7 +938,8 @@ def setup(user_id, story_id, setting, year, era, country, name):
     with db() as conn:
         story = require_story(conn, user_id, story_id)
         data["story_turns"] = story["total_turns"]
-        # Выбранный игроком год не перебивается текущей датой сюжета.
+        # Выбранные игроком страна и год не перебиваются сюжетом.
+        data["picked"] = True
         data["date"] = str(story.get("game_time") or "")[:60]
         data["story_year"] = story_year(data["date"])
         save(conn, story_id, data)
@@ -841,21 +959,31 @@ def empower(data):
 
 def view(user_id, story_id):
     ensure_schema()
+    elite = shop.owns(user_id, "elite_state")
 
     with db() as conn:
         story = require_story(conn, user_id, story_id)
         data = load(conn, story_id, lock=True)
+        hero = story_hero(conn, story)
+        before = json.dumps(data, ensure_ascii=False, sort_keys=True)
+        created = False
 
         if data:
-            before = json.dumps(data, ensure_ascii=False, sort_keys=True)
             follow(data, story.get("game_time"))
+            created = take_side(data, hero)
             catch_up(data, user_id, story_id, story["total_turns"])
+        else:
+            data = start_from_story(story, hero)
+            created = data is not None
 
-            if json.dumps(data, ensure_ascii=False, sort_keys=True) != before:
-                save(conn, story_id, data)
+        if created and elite:
+            empower(data)
+
+        if data and json.dumps(data, ensure_ascii=False, sort_keys=True) != before:
+            save(conn, story_id, data)
 
     result = present(data) if data else {"configured": False}
-    result["options"] = options(story)
+    result["options"] = {**options(story), "hero": hero}
 
     return result
 
@@ -1100,15 +1228,19 @@ def summary(story_id):
 
         with db() as conn:
             data = load(conn, story_id)
+            story = conn.execute(
+                "SELECT * FROM rpg_stories WHERE id = %s", (story_id,),
+            ).fetchone()
 
-            if data:
-                row = conn.execute(
-                    "SELECT game_time FROM rpg_stories WHERE id = %s",
-                    (story_id,),
-                ).fetchone()
+            if story:
+                hero = story_hero(conn, story)
 
-                if row:
-                    follow(data, row["game_time"])
+                if data:
+                    follow(data, story["game_time"])
+                    take_side(data, hero)
+                else:
+                    # ИИ знает страну героя ещё до открытия карты.
+                    data = start_from_story(story, hero)
 
         return describe(data) if data else ""
     except Exception as error:

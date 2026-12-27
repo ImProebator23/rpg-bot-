@@ -84,6 +84,27 @@ class RealmDatabaseTests(unittest.TestCase):
         with self.assertRaises(stories.StoryError):
             realm.setup(stranger, story, "world", 1941, 0, "de", "")
 
+        # Герой назван в первом действии — держава появляется сама.
+        hero = str(stories.create_story(
+            owner, title="Лень", genre="historical"
+        )["id"])
+
+        with db() as conn:
+            conn.execute(
+                "UPDATE rpg_stories SET game_time = %s WHERE id = %s",
+                ("15 июня 1941 года, 22:00", hero),
+            )
+            conn.execute(
+                "INSERT INTO rpg_messages (story_id, turn_number, role, content) "
+                "VALUES (%s, 1, 'user', %s)",
+                (hero, "Адольф Гитлер. Начинай с недели до ВОВ."),
+            )
+
+        self.assertIn("Германи", realm.summary(hero).splitlines()[0])
+        view = realm.view(owner, hero)
+        self.assertEqual((view["country"], view["year"]), ("de", 1941))
+        self.assertEqual(realm.view(owner, hero)["country"], "de")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

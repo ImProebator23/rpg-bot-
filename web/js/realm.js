@@ -10,7 +10,6 @@ import { CONFIG } from "./config.js";
 import { getChatState } from "./chat.js";
 import { showToast } from "./app.js";
 import { byId, el } from "./ui.js";
-import { guessCountry } from "./era.js";
 
 const RESOLUTIONS = {
     condemn: "Осуждение",
@@ -138,7 +137,7 @@ function setupForm() {
     const settingSearch = input("🔎 Поиск набора: пираты, космос, история…", 30);
     const setting = select(titles, data.configured ? data.setting : options.setting);
     // Пока держава не выбрана, подсказываем страну по герою истории.
-    const hero = guessCountry(getChatState().messages.find((message) => message.role === "user")?.content);
+    const hero = options.hero || "";
     const year = input("Год, например 1941", 4, "number");
     year.min = "1";
     year.max = "2100";

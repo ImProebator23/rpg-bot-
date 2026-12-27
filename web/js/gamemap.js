@@ -10,7 +10,7 @@ import { getChatState, sendAction, sendChoice } from "./chat.js";
 import { depthOn, toggleDepth } from "./depth.js";
 import { createGlobe, loadWorld } from "./globe.js";
 import { buildWorld } from "./gameworld.js";
-import { guessCountry, loadEra, snapshotFor, storyYear } from "./era.js";
+import { loadEra, snapshotFor, storyYear } from "./era.js";
 import { openRealm } from "./realm.js";
 import { setFullscreen } from "./screen.js";
 import { showToast } from "./app.js";
@@ -262,6 +262,7 @@ function countryFacts(country) {
 function renderPanel() {
     const country = picked;
     parts.panel.hidden = !country;
+    root.classList.toggle("has-panel", Boolean(country));
     if (!country) return;
 
     const kind = relation(country);
@@ -517,7 +518,7 @@ async function load() {
         globe.setLayer(layer);
         if (orbit) globe.start();
         // Без настроенной державы карта смотрит на страну героя.
-        const hero = ISO[guessCountry(getChatState().messages.find((m) => m.role === "user")?.content)];
+        const hero = ISO[realm?.options?.hero];
         const mine = world.countries.find((country) => relation(country) === "mine") ||
             world.countries.find((country) => country.id === hero);
         if (mine) globe.focus(mine);

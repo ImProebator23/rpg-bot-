@@ -199,6 +199,44 @@ class RealmTests(unittest.TestCase):
             realm.describe(data)
             realm.step(data, die(20))
 
+    def test_hero_is_read_only_when_named_clearly(self):
+        cases = {
+            "Адольф Гитлер. Начинай с недели до ВОВ.": "de",
+            "Я — Иосиф Сталин, 1941 год": "ru",
+            "Играю за Черчилля": "uk",
+            "Ты президент Рузвельт.": "us",
+            "Наполеон, начинай с 1812": "fr",
+            "Играю за Германию с 1939": "de",
+            "Я солдат и воюю против Гитлера": "",
+            "Гитлер напал, а я простой врач": "",
+            "Ленинград, 1941 год": "",
+            "Я ленинградец": "",
+            "Просто сказка": "",
+        }
+
+        for text, code in cases.items():
+            self.assertEqual(realm.hero_country(text), code, text)
+
+    def test_state_takes_the_side_of_the_hero(self):
+        old = realm.build("world", 1941, 0, "ru", "")
+        old["story_turns"] = 0
+        old["bills"].append({"type": "law", "title": "О связи", "text": "т", "period": 1})
+        self.assertTrue(realm.take_side(old, "de"))
+        self.assertEqual(old["country"], "de")
+        self.assertEqual(len(old["bills"]), 1)
+        self.assertIn("Германи", realm.describe(old).splitlines()[0])
+        self.assertFalse(realm.take_side(old, "de"))
+
+        chosen = realm.build("world", 1941, 0, "ru", "")
+        chosen["picked"] = True
+        self.assertFalse(realm.take_side(chosen, "de"))
+
+        story = {"genre": "historical", "game_time": "15 июня 1941 года", "total_turns": 1}
+        made = realm.start_from_story(story, "de")
+        self.assertEqual((made["country"], made["year"]), ("de", 1941))
+        self.assertIsNone(realm.start_from_story(story, ""))
+        self.assertIsNone(realm.start_from_story({**story, "genre": "fantasy"}, "de"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
