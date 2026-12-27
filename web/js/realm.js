@@ -97,7 +97,17 @@ function block(key, title, ...nodes) {
     node.dataset.key = key;
     node.open = opened.get(key) || false;
     node.addEventListener("toggle", () => opened.set(key, node.open));
-    node.append(el("summary", "", title), ...nodes);
+    const guide = data.guide?.[key] || [];
+    node.append(el("summary", "", title));
+
+    // Сначала — что здесь можно сделать, что это даёт и сколько стоит.
+    if (guide.length) {
+        const hint = el("div", "war-guide");
+        hint.append(...guide.map(line));
+        node.append(hint);
+    }
+
+    node.append(...nodes);
     return node;
 }
 
@@ -332,9 +342,46 @@ function constitutionBlock() {
     return block("constitution", "📖 Конституция и поправки", ...nodes);
 }
 
+function advisorCard(item) {
+    const team = data.advisors;
+    const node = el("div", `sheet-item war-advisor${item.level ? " is-hired" : ""}`);
+    const title = `${item.level ? "✅ " : ""}${item.role}${item.office ? ` (${item.office})` : ""}`;
+    node.append(el("strong", "", title),
+        line(item.level ? `Уровень ${item.level} из ${item.max}. Даёт: ${item.now}.` : "Не нанят."));
+
+    if (item.next) {
+        node.append(line(`${item.level ? "На следующем уровне" : "Будет давать"}: ${item.next}.`));
+    }
+
+    node.append(line(`Совет: ${item.text}`));
+    const actions = row();
+
+    if (item.cost) {
+        const hire = button(`${item.level ? "Повысить" : "Нанять"} (${item.cost})`,
+            () => act(item.level ? "advisor_upgrade" : "advisor_hire", "", item.code));
+        const reason = !item.level && !team.free ? "Нет свободных мест."
+            : data.funds < item.cost ? `Не хватает ${item.cost - data.funds}.` : "";
+        hire.disabled = Boolean(reason);
+        actions.append(hire);
+        if (reason) actions.append(el("span", "war-reason", reason));
+    }
+
+    if (item.level) {
+        actions.append(button("Уволить", () => {
+            if (window.confirm(`Уволить: ${item.role}? Деньги не вернутся.`)) {
+                act("advisor_fire", "", item.code);
+            }
+        }));
+    }
+
+    node.append(actions);
+    return node;
+}
+
 function advisorsBlock() {
-    return block("advisors", "🧭 Советники", ...data.advisors.map((item) =>
-        line(`${item.role}${item.office ? ` (${item.office})` : ""}: ${item.text}`)));
+    const team = data.advisors;
+    return block("advisors", `🧭 Советники (${team.used} из ${team.slots})`,
+        ...team.items.map(advisorCard));
 }
 
 function orgCard(org) {
@@ -471,7 +518,7 @@ function reformsBlock() {
                 () => act("ref_custom", "", question.value))];
 
     return [
-        block("reforms", "🏗 Реформы", line("Реформа занимает 2 хода и даёт +6 к показателю."), ...rows),
+        block("reforms", "🏗 Реформы", ...rows),
         block("referendum", `🗳 ${data.labels.referendum}`, ...vote)
     ];
 }

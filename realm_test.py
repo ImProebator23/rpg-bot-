@@ -162,9 +162,84 @@ class RealmTests(unittest.TestCase):
     def test_advisors_always_answer(self):
         for year in (900, 1941, 2026):
             data = realm.build("world", year, 0, "custom", "Моя")
-            advice = realm.present(data)["advisors"]
+            advice = realm.present(data)["advisors"]["items"]
             self.assertEqual(len(advice), 6)
             self.assertTrue(all(item["text"] for item in advice))
+
+    def test_advisors_are_hired_upgraded_and_dismissed(self):
+        data = self.make(2026)
+        state = data["sides"]["ru"]["state"]
+        state["funds"] = 1000
+        team = realm.present(data)["advisors"]
+        self.assertEqual((team["slots"], team["used"], team["free"]), (3, 0, 3))
+        self.assertTrue(all(item["next"] and item["cost"] == 60 for item in team["items"]))
+
+        before = realm.present(data)["income"]
+        realm.act(data, die(10), "advisor_hire", "", "economy")
+        self.assertEqual(state["funds"], 940)
+        self.assertEqual(realm.present(data)["income"], before + 5)
+
+        for _ in range(2):
+            realm.act(data, die(10), "advisor_upgrade", "", "economy")
+
+        economy = next(i for i in realm.present(data)["advisors"]["items"]
+                       if i["code"] == "economy")
+        self.assertEqual((economy["level"], economy["cost"], economy["next"]), (3, 0, ""))
+        self.assertEqual(state["funds"], 1000 - 60 - 90 - 120)
+
+        realm.act(data, die(10), "advisor_hire", "", "army")
+        realm.act(data, die(10), "advisor_hire", "", "law")
+
+        for action, code in (("advisor_hire", "intel"), ("advisor_hire", "army"),
+                             ("advisor_upgrade", "economy"),
+                             ("advisor_upgrade", "intel"),
+                             ("advisor_fire", "intel"), ("advisor_hire", "bad")):
+            funds = state["funds"]
+            with self.assertRaises(realm.StoryError):
+                realm.act(data, die(10), action, "", code)
+            self.assertEqual(state["funds"], funds)
+
+        army = state["army"]
+        realm.step(data, die(10))
+        self.assertEqual(state["army"], min(100, army + 2))
+
+        realm.act(data, die(10), "advisor_fire", "", "army")
+        self.assertEqual(realm.present(data)["advisors"]["free"], 1)
+
+        state["funds"] = 0
+        with self.assertRaises(realm.StoryError):
+            realm.act(data, die(10), "advisor_hire", "", "intel")
+
+        # Нанятые остаются после смены эпохи по сюжету.
+        state["reforms"] = {"army": 1}
+        realm.follow(data, "1941 год")
+        fresh = data["sides"][data["country"]]["state"]
+        self.assertEqual(fresh["advisors"], {"economy": 3, "law": 1})
+        self.assertEqual(fresh["reforms"], {"army": 1})
+
+    def test_counterintelligence_stops_raids(self):
+        for counter, raided in ((40, True), (realm.realm_guide.GUARD, False)):
+            data = self.make(2026)
+            data["sides"]["ru"]["state"]["counter"] = counter
+            rolls = []
+
+            def roll(key):
+                rolls.append(key)
+                return 10
+
+            realm.step(data, roll)
+            self.assertEqual(any(k.startswith("raid:") for k in rolls), raided)
+
+    def test_every_section_explains_itself(self):
+        data = self.make(2026)
+        guide = realm.present(data)["guide"]
+
+        for key in ("power", "constitution", "bills", "laws", "reforms",
+                    "referendum", "diplomacy", "army", "orgs", "advisors", "log"):
+            self.assertTrue(guide[key], key)
+            self.assertTrue(all(text.endswith(".") for text in guide[key]), key)
+
+        self.assertIn("Свободно: 3", guide["advisors"][0])
 
     def test_year_is_read_from_the_story(self):
         self.assertEqual(realm.guess_year("Начинай 1941 год, 22 июня"), 1941)

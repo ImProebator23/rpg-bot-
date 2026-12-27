@@ -37,6 +37,7 @@ on:
       - "realm_db_test.py"
       - "api_realm.py"
       - "advisors.py"
+      - "realm_guide.py"
       - "constitution.py"
       - "build_library.py"
       - "library_test.py"

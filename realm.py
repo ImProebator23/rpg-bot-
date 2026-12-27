@@ -12,6 +12,7 @@ import advisors
 import constitution
 import progress
 import realm_data
+import realm_guide
 import shop
 import war_orgs
 import war_reforms
@@ -191,6 +192,8 @@ def take_side(data, hero):
         return False
 
     fresh = build(WORLD, data["year"], 0, hero, "")
+    keep_people(data["sides"][data["country"]]["state"],
+                fresh["sides"][hero]["state"])
 
     for key in ("bills", "log", "texts", "period", "story_turns",
                 "story_year", "date"):
@@ -243,6 +246,14 @@ def follow(data, game_time):
         move_to(data, year)
 
 
+def keep_people(old, new):
+    """Оплаченные советники и проведённые реформы не пропадают."""
+
+    for key in ("advisors", "reforms"):
+        if old.get(key):
+            new[key] = dict(old[key])
+
+
 def move_to(data, year):
     """Переносит державу в другой год, сохраняя казну, законы и журнал."""
 
@@ -272,6 +283,8 @@ def move_to(data, year):
 
         for key in ("funds", *STATS):
             new[key] = state[key]
+
+        keep_people(state, new)
 
         data.clear()
         data.update(fresh)
@@ -480,7 +493,11 @@ def act(data, die, action, target, kind):
     war_orgs.ensure(world, theme, players)
 
     try:
-        if action in war_reforms.ACTIONS:
+        if action in advisors.ACTIONS:
+            add_log(data, [advisors.act(
+                theme["money"], players[me]["state"], action, kind
+            )])
+        elif action in war_reforms.ACTIONS:
             war_orgs.announce(world, war_reforms.act(
                 theme, players[me], action, kind, data["period"]
             ))
@@ -499,7 +516,8 @@ def act(data, die, action, target, kind):
                     world, f"🚫 Санкции против: {players[target]['name']}."
                 )
     except (
-        war_world.RuleError, war_orgs.OrgError, war_reforms.ReformError
+        war_world.RuleError, war_orgs.OrgError, war_reforms.ReformError,
+        advisors.AdvisorError,
     ) as error:
         fail(error.code, error.message)
 
@@ -514,6 +532,7 @@ def respond(data, die, target, kind, players):
     against = [me, target] in world["sanctions"]
     roll = die(f"treaty:{target}:{kind}")
     roll += (players[me]["state"]["prestige"] - 50) // 8
+    roll += advisors.level(players[me]["state"], "diplomacy")
     accepted = roll >= 9 and not against
     offer = {"sides": [me, target], "kind": kind}
 
@@ -547,6 +566,7 @@ def answer(data, theme, die, action, target, kind, players):
         org = war_orgs.catalogue(world, theme)[kind]
         roll = die(f"entry:{kind}")
         roll += (players[me]["state"]["prestige"] - 50) // 8
+        roll += advisors.level(players[me]["state"], "diplomacy")
 
         if roll >= war_orgs.ENTRY_ROLL:
             war_orgs.admit(
@@ -701,10 +721,14 @@ def step(data, die):
     me = data["country"]
     mine = [k for k, v in data["world"]["regions"].items() if v == me]
 
+    players[me]["solo"] = True
+    # Сильная контрразведка вовремя раскрывает подготовку набегов.
+    guarded = data["sides"][me]["state"]["counter"] >= realm_guide.GUARD
+
     # Изредка соседи нападают, если с ними нет договора.
     for code, player in players.items():
         if (
-            code != me and mine and die(f"raid:{code}") == 20
+            code != me and mine and not guarded and die(f"raid:{code}") == 20
             and not war_world.has_treaty(
                 data["world"], me, code, {"alliance", "nonaggression"}
             )
@@ -715,6 +739,7 @@ def step(data, die):
     events, notes = war_world.process(
         data["world"], theme, data["period"], players, die
     )
+    advisors.after_turn(data["sides"][me]["state"])
     moment = data.get("date") or (
         f"{data['year']} год" if data["setting"] == WORLD else "Новый ход")
     add_log(data, [f"— {moment} —", *events, *notes[me]])
@@ -1162,7 +1187,8 @@ def present(data):
         if data["setting"] == WORLD else "",
         "vote_costs": VOTE_COSTS,
         "charter_cost": CHARTER_COST,
-        "advisors": advisors.advise(data, theme),
+        "advisors": advisors.team(data, theme),
+        "guide": realm_guide.build(data, theme),
         "log": data["log"][-25:],
     }
 

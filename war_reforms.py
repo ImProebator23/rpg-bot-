@@ -108,6 +108,7 @@ def share(state, roll, kind):
     value = (
         50 + (state["stability"] - 50) / 2 + (state["prestige"] - 50) / 5
         + (roll - 10.5) * 2 - (3 if kind == "reform" else 0)
+        + 3 * state.get("advisors", {}).get("law", 0)
     )
 
     return max(3, min(97, round(value)))

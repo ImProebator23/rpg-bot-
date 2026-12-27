@@ -103,6 +103,7 @@ def income(code, state, world, turn, theme=None):
     if theme:
         base += 3 * war_orgs.bonus(world, theme, code, "income")
         base += 4 * state.get("reforms", {}).get("economy", 0)
+        base += 5 * state.get("advisors", {}).get("economy", 0)
 
     base += 8 * sum(
         1 for treaty in world["treaties"]
@@ -344,6 +345,11 @@ def battles(world, theme, turn, players, die, events, notes):
         share = FORCE_SHARE[force]
         roll = die(f"battle:{code}:{region}:{turn}")
         attack = power(attacker["state"], theme) * share * (0.7 + roll / 33)
+        attack *= 1 + 0.05 * attacker["state"].get("advisors", {}).get("intel", 0)
+
+        if attacker.get("solo"):
+            # В одиночной державе сильная разведка помогает наступать.
+            attack *= 1 + max(0, attacker["state"]["intel"] - 50) / 500
 
         if defender_code in players:
             defender = players[defender_code]

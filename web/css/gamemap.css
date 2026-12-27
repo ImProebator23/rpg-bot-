@@ -253,3 +253,12 @@
 @media (min-width: 861px) and (max-width: 1099px) {
     .sidebar .nav-item { gap: 8px; padding-left: 8px; padding-right: 6px; font-size: 13px; }
 }
+
+/* Пояснения разделов и карточки советников в окне «Государство». */
+.war-guide { padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 8px; font-size: 14px; }
+.war-guide p { margin: 3px 0; }
+.war-advisor { border-bottom: 1px solid var(--border); }
+.war-advisor.is-hired strong { color: var(--accent-light); }
+.war-advisor p { margin: 0; }
+.war-reason { font-size: 13px; color: var(--muted); align-self: center; }
+.war-dialog { overflow-x: hidden; }
