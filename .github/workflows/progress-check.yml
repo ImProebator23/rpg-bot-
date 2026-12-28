@@ -34,12 +34,17 @@ on:
       - "realm.py"
       - "realm_data.py"
       - "realm_test.py"
+      - "front_test.py"
       - "realm_db_test.py"
       - "api_realm.py"
       - "advisors.py"
       - "realm_guide.py"
       - "grand.py"
       - "grand_data.py"
+      - "front.py"
+      - "genre_quests.py"
+      - "build_provinces.py"
+      - "provinces/**"
       - "realm_history.py"
       - "constitution.py"
       - "build_library.py"
@@ -143,6 +148,7 @@ jobs:
           python war_world_test.py
           python war_test.py
           python realm_test.py
+          python front_test.py
           python perks_test.py
           python library_test.py
           python pages_test.py

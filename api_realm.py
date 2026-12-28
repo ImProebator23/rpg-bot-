@@ -69,6 +69,23 @@ def apply(story_id, kinds, operation):
     return answer(user_id, story)
 
 
+@realm_api.get("/<story_id>/front")
+@protected()
+def front_route(story_id):
+    return api_response(realm.front_screen(*request_ids(story_id)))
+
+
+@realm_api.post("/<story_id>/front")
+@protected()
+def front_act_route(story_id):
+    user_id, story = request_ids(story_id)
+    data = body(action=str, value=dict)
+
+    return api_response(
+        realm.front_screen(user_id, story, data["action"], data["value"])
+    )
+
+
 @realm_api.post("/<story_id>/act")
 @protected()
 def act_route(story_id):

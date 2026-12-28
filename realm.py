@@ -12,7 +12,10 @@ import re
 import advisors
 import constitution
 import grand
+import genre_quests
+import grand_data
 import progress
+import front
 import realm_data
 import realm_guide
 import realm_history
@@ -249,9 +252,13 @@ def follow(data, game_time):
         move_to(data, year)
 
 
+def nation_of(data):
+    return grand_data.nation_key(data["setting"], data["country"], data["year"])
+
+
 def grand_state(data):
     state = data["sides"][data["country"]]["state"]
-    grand.ensure(state, grand_size(data))
+    grand.ensure(state, grand_size(data), nation_of(data))
 
     return state
 
@@ -259,7 +266,7 @@ def grand_state(data):
 def keep_people(old, new):
     """Оплаченные советники и проведённые реформы не пропадают."""
 
-    for key in ("advisors", "reforms", "grand"):
+    for key in ("advisors", "reforms", "grand", "quests"):
         if old.get(key):
             new[key] = copy.deepcopy(old[key])
 
@@ -653,8 +660,14 @@ def act(data, die, action, target, kind):
     war_orgs.ensure(world, theme, players)
 
     try:
-        if action in grand.ACTIONS:
-            grand.ensure(players[me]["state"], grand_size(data))
+        if action == "declare":
+            declare_war(data, target)
+        elif action in genre_quests.ACTIONS:
+            add_log(data, [genre_quests.act(
+                players[me]["state"], data["setting"], action, kind, die,
+            )])
+        elif action in grand.ACTIONS:
+            grand.ensure(players[me]["state"], grand_size(data), nation_of(data))
             add_log(data, [grand.act(
                 players[me]["state"], data["setting"], action, kind
             )])
@@ -684,7 +697,7 @@ def act(data, die, action, target, kind):
                 )
     except (
         war_world.RuleError, war_orgs.OrgError, war_reforms.ReformError,
-        advisors.AdvisorError, grand.GrandError,
+        advisors.AdvisorError, grand.GrandError, genre_quests.QuestError,
     ) as error:
         fail(error.code, error.message)
 
@@ -706,9 +719,74 @@ def make_peace(data, die, target):
 
     if roll >= 14:
         world["wars"].remove(sorted([me, target]))
+
+        if data.get("front"):
+            front.give_back(data["front"], me, target)
+
         add_log(data, [f"🕊 {title} соглашается на мир."])
     else:
         add_log(data, [f"⛔ {title} отклоняет мир."])
+
+
+def declare_war(data, target):
+    world, me = data["world"], data["country"]
+
+    if target == me or target not in data["sides"]:
+        fail("UNKNOWN_SIDE", "Такой стороны в партии нет.")
+    if at_war(world, me, target):
+        fail("AT_WAR", "Война уже идёт.")
+
+    world.setdefault("wars", []).append(sorted([me, target]))
+    world["treaties"] = [
+        t for t in world["treaties"] if set(t["sides"]) != {me, target}
+    ]
+    war_reforms.shift(data["sides"][me]["state"], "prestige", -8)
+    add_log(data, [f"⚔️ Объявлена война: {data['sides'][target]['name']}."])
+
+
+def front_key(data):
+    if data["setting"] == WORLD:
+        return front.map_key(data["year"])
+
+    names = ",".join(data["sides"])
+
+    return f"gen|{data['setting']}:{data['era']}|{names}"
+
+
+def front_state(data):
+    """Фронт текущей эпохи; если сменилась карта или стороны — новый."""
+
+    grand_state(data)
+    key = front_key(data)
+    current = data.get("front")
+
+    if not current or current["map"] != key or set(current["home"]) != set(data["sides"]):
+        data["front"] = front.build(data, key)
+
+        if current and "templates" in current:
+            data["front"]["templates"] = current["templates"]
+
+    return data["front"]
+
+
+def front_act(data, die, action, value):
+    """Приказ на фронте."""
+
+    sync_history(data)
+
+    try:
+        text = front.act(front_state(data), data, action, value)
+    except front.FrontError as error:
+        fail(error.code, error.message)
+
+    if text:
+        add_log(data, [text])
+
+
+def front_view(data):
+    sync_history(data)
+
+    return front.view(front_state(data), data)
 
 
 def respond(data, die, target, kind, players):
@@ -934,13 +1012,17 @@ def step(data, die):
             player["orders"] = {"attack": {"region": region, "force": 1}}
 
     own_state = data["sides"][me]["state"]
-    grand.ensure(own_state, grand_size(data))
+    grand.ensure(own_state, grand_size(data), nation_of(data))
     events, notes = war_world.process(
         data["world"], theme, data["period"], players, die
     )
     advisors.after_turn(own_state)
     fighting = any(at_war(data["world"], me, code) for code in data["sides"])
     notes[me] += grand.turn(own_state, data["setting"], fighting)
+    notes[me] += genre_quests.turn(own_state, data["setting"], die)
+
+    if data.get("front"):
+        notes[me] += front.turn(front_state(data), data, die)
     moment = data.get("date") or (
         f"{data['year']} год" if data["setting"] == WORLD else "Новый ход")
     add_log(data, [f"— {moment} —", *events, *notes[me]])
@@ -1152,6 +1234,22 @@ def change(user_id, story_id, operation):
         catch_up(data, user_id, story_id, story["total_turns"])
         operation(data, roller(user_id, story_id, data))
         save(conn, story_id, data)
+
+
+def front_screen(user_id, story_id, action="", value=None):
+    """Показывает фронт и исполняет приказ на нём."""
+
+    result = {}
+
+    def operation(data, die):
+        if action:
+            front_act(data, die, action, value or {})
+
+        result.update(front_view(data))
+
+    change(user_id, story_id, operation)
+
+    return result
 
 
 def setup(user_id, story_id, setting, year, era, country, name):
@@ -1395,6 +1493,9 @@ def present(data):
         "vote_costs": VOTE_COSTS,
         "charter_cost": CHARTER_COST,
         "advisors": advisors.team(data, theme),
+        "quests": genre_quests.view(
+            data["sides"][me]["state"], data["setting"]
+        ),
         "grand": grand.view(
             grand_state(data), data["setting"], theme
         ),
@@ -1459,7 +1560,9 @@ def describe(data):
 
     if stock:
         words = grand.names(data["setting"])
-        done = ", ".join(words["focus"][code] for code in stock["done"])
+        done = ", ".join(
+            grand.focus_title(state, data["setting"], code) for code in stock["done"]
+        )
         lines.append(
             f"{words['build']['civ']}: {stock['civ']}, "
             f"{words['build']['mil']}: {stock['mil']}, "

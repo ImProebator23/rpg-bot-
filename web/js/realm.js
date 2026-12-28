@@ -10,6 +10,7 @@ import { CONFIG } from "./config.js";
 import { getChatState } from "./chat.js";
 import { showToast } from "./app.js";
 import { byId, el } from "./ui.js";
+import { openFront } from "./front.js";
 
 const RESOLUTIONS = {
     condemn: "Осуждение",
@@ -641,7 +642,7 @@ function resources() {
 function focusBlock() {
     const g = data.grand;
     const tree = el("div", "war-tree");
-    tree.append(...Object.entries(g.words.branches).map(([branch, title]) => {
+    tree.append(...Object.entries({ ...g.words.branches, nation: g.nation }).map(([branch, title]) => {
         const column = el("div", "war-branch");
         column.append(el("h4", "", title), ...g.focuses
             .filter((item) => item.branch === branch)
@@ -710,6 +711,44 @@ function mobilizationBlock() {
             item.active ? "done" : "")));
 }
 
+// Особое дело жанра: свой отряд и своё хозяйство.
+function questBlocks() {
+    if (!data.quests) return [];
+
+    const { base, team: q } = data.quests;
+    const buildings = block("quests-base", base.title, ...base.items.map((item) => card(
+        `${item.title}: уровень ${item.level} из ${base.max}`, [`Даёт: ${item.gives}.`],
+        item.level >= base.max ? null : choice(`${item.level ? "Расширить" : "Основать"} (${item.cost})`,
+            () => act("quest_build", "", item.code), data.funds < item.cost ? "Не хватает средств." : ""),
+        item.level ? "done" : "")));
+
+    const people = q.people.map((person) => {
+        const actions = el("div", "war-jobs");
+
+        if (!person.job) {
+            actions.append(...person.jobs.map((job, index) => button(
+                `${job.title}: шанс ${job.chance}%, добыча ${job.pay}`,
+                () => act("quest_go", "", `${person.id}:${index}`))));
+            if (person.hurt) {
+                actions.append(button(`Восстановить силы (${q.heal})`, () => act("quest_heal", "", `${person.id}`)));
+            }
+        }
+
+        return card(`${person.role}, уровень ${person.level}${person.hurt ? " (нужен отдых)" : ""}`,
+            [`Опыт: ${person.xp} из ${person.need}.`,
+                ...(person.job ? [`На задании: ${person.job}. Вернётся на следующем ходу.`] : [])],
+            actions, person.job ? "active" : "");
+    });
+    const full = q.people.length >= q.max;
+    return [block("quests", `${q.title} (${q.people.length} из ${q.max})`, ...people,
+        line(full ? "Мест нет." : `Позвать в команду (${q.hire}):`),
+        ...(full ? [] : [row(...q.roles.map((role, index) => {
+            const node = button(role, () => act("quest_hire", "", String(index)));
+            node.disabled = data.funds < q.hire;
+            return node;
+        }))])), buildings];
+}
+
 function panel() {
     const income = `${data.income >= 0 ? "+" : ""}${data.income}`;
 
@@ -720,6 +759,11 @@ function panel() {
         el("p", "war-stats", data.stats.map(([title, value]) => `${title} ${value}`).join(" · ")),
         el("p", "war-stats", `${data.money}: ${data.funds} (доход ${income})`),
         button("⏭ Следующий ход державы", () => send("/next", {}, "Ход державы сделан")),
+        button("🗺 Открыть фронт", () => {
+            dialog.close();
+            openFront();
+        }),
+        ...questBlocks(),
         block("log", "📰 Журнал событий",
             ...(data.log.length ? [...data.log].reverse().map(line) : [line("Пока событий нет.")])),
         focusBlock(),

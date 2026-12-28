@@ -59,7 +59,26 @@ def names(setting):
     return grand_data.NAMES[grand_data.group(setting)]
 
 
-def ensure(state, size=None):
+def focuses_of(g):
+    """Общее дерево и своя ветка страны."""
+
+    national = grand_data.NATIONAL[g.get("nation", "modern")]
+
+    return FOCUSES + tuple(
+        (f"n{i}", "nation", i, (f"n{i - 1}",) if i > 1 else (), (), effects)
+        for i, effects in enumerate(national["effects"], 1)
+    )
+
+
+def focus_title(state, setting, code):
+    if code.startswith("n"):
+        national = grand_data.NATIONAL[state["grand"].get("nation", "modern")]
+        return national["focus"][int(code[1:]) - 1]
+
+    return names(setting)["focus"][code]
+
+
+def ensure(state, size=None, nation=None):
     """Заводит хозяйство стороне игрока; size — из настоящей численности."""
 
     if "grand" not in state:
@@ -72,6 +91,9 @@ def ensure(state, size=None):
         }
         recount(state)
 
+    if nation:
+        state["grand"]["nation"] = nation
+
     return state["grand"]
 
 
@@ -81,7 +103,7 @@ def recount(state):
     g = state["grand"]
     extra = {"attack": 0, "defense": 0, "income": 0, "output": 0}
 
-    for code, _, _, _, _, effects in FOCUSES:
+    for code, _, _, _, _, effects in focuses_of(g):
         if code in g["done"]:
             for key in extra:
                 extra[key] += effects.get(key, 0)
@@ -117,8 +139,8 @@ def needs(theme, unit):
     return UNIT_NEEDS[min(index, len(UNIT_NEEDS) - 1)]
 
 
-def focus(code):
-    return next((f for f in FOCUSES if f[0] == code), None)
+def focus(g, code):
+    return next((f for f in focuses_of(g) if f[0] == code), None)
 
 
 def blocked(g, item):
@@ -145,7 +167,7 @@ def act(state, setting, action, kind):
     words = names(setting)
 
     if action == "grand_focus":
-        item = focus(kind)
+        item = focus(g, kind)
 
         if not item:
             fail("UNKNOWN_FOCUS", "Такого фокуса нет.")
@@ -156,7 +178,7 @@ def act(state, setting, action, kind):
             fail("FOCUS_BLOCKED", reason)
 
         g["focus"] = {"code": kind, "left": 2 if item[2] < 3 else 3}
-        text = f"🎯 Начат фокус «{words['focus'][kind]}»."
+        text = f"🎯 Начат фокус «{focus_title(state, setting, kind)}»."
     elif action == "grand_research":
         if kind not in TECHS:
             fail("UNKNOWN_TECH", "Такого направления нет.")
@@ -266,8 +288,8 @@ def turn(state, setting, fighting):
             code = g["focus"]["code"]
             g["focus"] = None
             g["done"].append(code)
-            apply(state, focus(code)[5])
-            events.append(f"🎯 Фокус «{words['focus'][code]}» выполнен.")
+            apply(state, focus(g, code)[5])
+            events.append(f"🎯 Фокус «{focus_title(state, setting, code)}» выполнен.")
 
     recount(state)
 
@@ -313,14 +335,15 @@ def view(state, setting, theme):
     words = names(setting)
     focuses = [{
         "code": code, "branch": branch, "step": step,
-        "title": words["focus"][code], "turns": 2 if step < 3 else 3,
+        "title": focus_title(state, setting, code),
+        "turns": 2 if step < 3 else 3,
         "effect": describe_effects(setting, effects),
         "done": code in g["done"],
         "active": bool(g["focus"]) and g["focus"]["code"] == code,
         "left": g["focus"]["left"]
         if g["focus"] and g["focus"]["code"] == code else 0,
         "reason": blocked(g, (code, branch, step, need, excludes, effects)),
-    } for code, branch, step, need, excludes, effects in FOCUSES]
+    } for code, branch, step, need, excludes, effects in focuses_of(g)]
     techs = [{
         "code": code, "title": words["tech"][code],
         "level": g["tech"].get(code, 0), "max": TECH_LEVELS,
@@ -345,6 +368,7 @@ def view(state, setting, theme):
     return {
         "words": {key: words[key] for key in
                   ("equipment", "manpower", "branches", "build")},
+        "nation": grand_data.NATIONAL[g.get("nation", "modern")]["title"],
         "pp": g["pp"], "pp_gain": PP_GAIN, "support": g["support"],
         "manpower": g["manpower"], "equipment": g["equipment"],
         "civ": g["civ"], "mil": g["mil"], "forts": g["forts"],

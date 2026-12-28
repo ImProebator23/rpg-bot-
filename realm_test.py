@@ -281,7 +281,7 @@ class RealmTests(unittest.TestCase):
         data = self.make(2026)
         state = data["sides"]["ru"]["state"]
         view = realm.present(data)["grand"]
-        self.assertEqual(len(view["focuses"]), 13)
+        self.assertEqual(len(view["focuses"]), 16)
         g = state["grand"]
         mil = g["mil"]
 

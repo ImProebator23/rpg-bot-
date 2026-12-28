@@ -278,3 +278,24 @@
 .war-card.is-done { border-color: #4caf78; }
 .war-card.is-active { border-color: #c9a227; }
 .war-card.is-locked { opacity: .65; }
+.war-jobs { display: flex; flex-direction: column; gap: 6px; }
+
+/* Фронт: карта во весь экран и панель приказов. */
+.front-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; background: #0b1020; color: var(--text); }
+.front-dialog[open] { display: flex; flex-direction: column; }
+.front-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: calc(8px + var(--safe-top, 0px) + var(--content-safe-top, 0px)) 10px 8px; border-bottom: 1px solid var(--border); }
+.front-head strong { margin-right: auto; }
+.front-body { flex: 1; min-height: 0; display: flex; }
+.front-stage { flex: 1; min-width: 0; min-height: 0; position: relative; }
+.front-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.front-zoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.front-side { width: 360px; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--border); }
+.front-side > * { flex-shrink: 0; }
+.front-side p { margin: 0; font-size: 13px; }
+.front-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.front-dialog button { padding: 6px 10px; font-size: 13px; min-height: 0; }
+.front-dialog button.is-on { border-color: #c9a227; color: #ffd86b; }
+@media (max-width: 760px) {
+    .front-body { flex-direction: column; }
+    .front-side { width: auto; height: 42%; border-left: 0; border-top: 1px solid var(--border); }
+}

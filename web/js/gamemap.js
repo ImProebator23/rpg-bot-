@@ -12,6 +12,7 @@ import { createGlobe, loadWorld } from "./globe.js";
 import { buildWorld } from "./gameworld.js";
 import { loadEra, snapshotFor, storyYear } from "./era.js";
 import { openRealm } from "./realm.js";
+import { openFront } from "./front.js";
 import { setFullscreen } from "./screen.js";
 import { showToast } from "./app.js";
 import { byId, el } from "./ui.js";
@@ -139,6 +140,10 @@ function renderRail() {
             el("div", "gm-figure", `${realm.funds}`), el("small", "", realm.money),
             el("div", "gm-figure", `${value}`), el("small", "", title));
     }
+
+    const war = button("", () => openFront(), "gm-rail-button gm-front");
+    war.append(el("span", "gm-icon", "🗺"), el("span", "", "Фронт"));
+    nodes.push(war);
 
     for (const [key, icon, title] of SECTIONS) {
         const node = button("", () => openRealm(key), "gm-rail-button");
