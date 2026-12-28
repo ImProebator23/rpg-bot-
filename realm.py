@@ -4,12 +4,14 @@
 управляет сервер; ИИ получает краткую сводку и учитывает её в сюжете.
 """
 
+import copy
 import json
 import logging
 import re
 
 import advisors
 import constitution
+import grand
 import progress
 import realm_data
 import realm_guide
@@ -247,12 +249,19 @@ def follow(data, game_time):
         move_to(data, year)
 
 
+def grand_state(data):
+    state = data["sides"][data["country"]]["state"]
+    grand.ensure(state, grand_size(data))
+
+    return state
+
+
 def keep_people(old, new):
     """Оплаченные советники и проведённые реформы не пропадают."""
 
-    for key in ("advisors", "reforms"):
+    for key in ("advisors", "reforms", "grand"):
         if old.get(key):
-            new[key] = dict(old[key])
+            new[key] = copy.deepcopy(old[key])
 
 
 def move_to(data, year):
@@ -351,6 +360,15 @@ def theme_for(data):
         return world_theme(data["year"], today(data))
 
     return THEMES[data["setting"]]
+
+
+def grand_size(data):
+    """Размер армии по настоящим данным: от него число военных заводов."""
+
+    if data["setting"] != WORLD:
+        return None
+
+    return realm_history.army_size(data["country"], data["year"])
 
 
 def today(data):
@@ -635,7 +653,12 @@ def act(data, die, action, target, kind):
     war_orgs.ensure(world, theme, players)
 
     try:
-        if action == "peace":
+        if action in grand.ACTIONS:
+            grand.ensure(players[me]["state"], grand_size(data))
+            add_log(data, [grand.act(
+                players[me]["state"], data["setting"], action, kind
+            )])
+        elif action == "peace":
             make_peace(data, die, target)
         elif action in advisors.ACTIONS:
             add_log(data, [advisors.act(
@@ -661,7 +684,7 @@ def act(data, die, action, target, kind):
                 )
     except (
         war_world.RuleError, war_orgs.OrgError, war_reforms.ReformError,
-        advisors.AdvisorError,
+        advisors.AdvisorError, grand.GrandError,
     ) as error:
         fail(error.code, error.message)
 
@@ -910,10 +933,14 @@ def step(data, die):
             region = mine[die(f"where:{code}") % len(mine)]
             player["orders"] = {"attack": {"region": region, "force": 1}}
 
+    own_state = data["sides"][me]["state"]
+    grand.ensure(own_state, grand_size(data))
     events, notes = war_world.process(
         data["world"], theme, data["period"], players, die
     )
-    advisors.after_turn(data["sides"][me]["state"])
+    advisors.after_turn(own_state)
+    fighting = any(at_war(data["world"], me, code) for code in data["sides"])
+    notes[me] += grand.turn(own_state, data["setting"], fighting)
     moment = data.get("date") or (
         f"{data['year']} год" if data["setting"] == WORLD else "Новый ход")
     add_log(data, [f"— {moment} —", *events, *notes[me]])
@@ -1368,6 +1395,9 @@ def present(data):
         "vote_costs": VOTE_COSTS,
         "charter_cost": CHARTER_COST,
         "advisors": advisors.team(data, theme),
+        "grand": grand.view(
+            grand_state(data), data["setting"], theme
+        ),
         "guide": realm_guide.build(data, theme),
         "reality": realm_history.reference(
             me, data["sides"], today(data), theme["orgs"]
@@ -1424,6 +1454,19 @@ def describe(data):
 
     if enemies:
         lines.append("Идёт война с: " + ", ".join(enemies) + ".")
+
+    stock = state.get("grand")
+
+    if stock:
+        words = grand.names(data["setting"])
+        done = ", ".join(words["focus"][code] for code in stock["done"])
+        lines.append(
+            f"{words['build']['civ']}: {stock['civ']}, "
+            f"{words['build']['mil']}: {stock['mil']}, "
+            f"{words['draft'][stock['draft']]}, поддержка "
+            f"{stock['support']}%."
+            + (f" Курс страны: {done}." if done else "")
+        )
 
     lines.append(", ".join(
         f"{theme['stats'][key]} {state[key]}" for key in STATS

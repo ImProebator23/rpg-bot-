@@ -607,17 +607,125 @@ function armyBlock() {
         }));
 }
 
+function card(title, lines, actionNode, state = "") {
+    const node = el("div", `sheet-item war-card${state ? ` is-${state}` : ""}`);
+    node.append(el("strong", "", title), ...lines.map(line));
+
+    if (actionNode) node.append(actionNode);
+
+    return node;
+}
+
+// Кнопка с причиной, если нажать пока нельзя.
+function choice(text, handler, reason = "") {
+    const node = button(text, handler);
+    node.disabled = Boolean(reason);
+    return reason ? row(node, el("span", "war-reason", reason)) : row(node);
+}
+
+function resources() {
+    const g = data.grand;
+    const node = el("div", "war-resources");
+    node.append(...[
+        ["⚜️", g.pp, "Политическая власть"], ["❤️", `${g.support}%`, "Поддержка"],
+        ["👥", `${g.manpower}т`, g.words.manpower], ["🔫", g.equipment, g.words.equipment],
+        ["🏭", g.civ, g.words.build.civ], ["⚙️", g.mil, g.words.build.mil]
+    ].map(([icon, value, title]) => {
+        const item = el("span", "", `${icon} ${value}`);
+        item.title = title;
+        return item;
+    }));
+    return node;
+}
+
+function focusBlock() {
+    const g = data.grand;
+    const tree = el("div", "war-tree");
+    tree.append(...Object.entries(g.words.branches).map(([branch, title]) => {
+        const column = el("div", "war-branch");
+        column.append(el("h4", "", title), ...g.focuses
+            .filter((item) => item.branch === branch)
+            .map((item) => {
+                const state = item.done ? "done" : item.active ? "active" : item.reason ? "locked" : "";
+                const action = item.done || item.active ? null :
+                    choice(`Начать (ходов: ${item.turns})`,
+                        () => act("grand_focus", "", item.code), item.reason);
+                return card(`${item.done ? "✅ " : item.active ? "⏳ " : ""}${item.title}`,
+                    [item.effect, ...(item.active ? [`Осталось ходов: ${item.left}.`] : [])],
+                    action, state);
+            }));
+        return column;
+    }));
+    return block("focus", "🎯 Фокусы", tree);
+}
+
+function industryBlock() {
+    const g = data.grand;
+    const work = g.construction;
+    return block("industry", "🏭 Заводы и производство",
+        line(`${g.words.build.civ}: ${g.civ}. ${g.words.build.mil}: ${g.mil}. ${g.words.build.fort}: ${g.forts}.`),
+        line(`${g.words.equipment}: ${g.equipment}, выпуск +${g.output} за ход.`),
+        line(work ? `Строится: ${work.title} (${work.progress} из ${work.need}, +${g.points} за ход).`
+            : `Стройка свободна, мощность ${g.points} за ход.`),
+        row(...g.buildings.map((item) => {
+            const node = button(`${item.title} (${item.cost})`, () => act("grand_build", "", item.code));
+            node.disabled = Boolean(work);
+            return node;
+        })),
+        line("Что нужно на одну боевую единицу:"),
+        ...g.needs.map((item) => line(`${item.title}: ${g.words.equipment.toLowerCase()} ${item.equipment}, людей ${item.manpower} тыс.`)));
+}
+
+function researchBlock() {
+    const g = data.grand;
+    return block("research", `🔬 Исследования (${g.busy} из ${g.slots})`, ...g.techs.map((item) => {
+        const reason = item.level >= item.max ? "Изучено полностью." : item.left ? `Осталось ходов: ${item.left}.`
+            : g.busy >= g.slots ? "Все слоты заняты." : "";
+        return card(`${item.title}: уровень ${item.level} из ${item.max}`,
+            [`За уровень: ${item.effect}.`],
+            choice(`Изучать (ходов: ${item.turns})`, () => act("grand_research", "", item.code), reason),
+            item.left ? "active" : item.level >= item.max ? "done" : "");
+    }));
+}
+
+function mobilizationBlock() {
+    const g = data.grand;
+    const laws = (key, action, title) => [el("h4", "", title), ...g.laws[key].map((law) => {
+        const current = g.laws[key].find((item) => item.active).level;
+        const reason = law.level > current && g.support < law.support ? `Нужна поддержка ${law.support}%.`
+            : g.pp < g.law_cost ? `Нужно власти: ${g.law_cost}.` : "";
+        return card(`${law.active ? "✅ " : ""}${law.title}`, [`${law.text}.`],
+            law.active ? null : choice(`Ввести (${g.law_cost})`,
+                () => act(action, "", String(law.level)), reason),
+            law.active ? "done" : "");
+    })];
+    return block("mobil", "🪖 Люди, законы и командующий",
+        ...laws("draft", "grand_draft", "Призыв"),
+        ...laws("economy", "grand_economy", "Экономика"),
+        el("h4", "", "Командующий"),
+        ...g.generals.map((item) => card(`${item.active ? "✅ " : ""}${item.title}`, [`Даёт: ${item.effect}.`],
+            item.active ? null : choice(`Назначить (${g.general_cost})`,
+                () => act("grand_general", "", item.code),
+                g.pp < g.general_cost ? `Нужно власти: ${g.general_cost}.` : ""),
+            item.active ? "done" : "")));
+}
+
 function panel() {
     const income = `${data.income >= 0 ? "+" : ""}${data.income}`;
 
     return [
         el("h3", "", data.name),
         line(data.date ? `📅 ${data.date}` : data.government.era),
+        resources(),
         el("p", "war-stats", data.stats.map(([title, value]) => `${title} ${value}`).join(" · ")),
         el("p", "war-stats", `${data.money}: ${data.funds} (доход ${income})`),
         button("⏭ Следующий ход державы", () => send("/next", {}, "Ход державы сделан")),
         block("log", "📰 Журнал событий",
             ...(data.log.length ? [...data.log].reverse().map(line) : [line("Пока событий нет.")])),
+        focusBlock(),
+        industryBlock(),
+        researchBlock(),
+        mobilizationBlock(),
         advisorsBlock(),
         powerBlock(),
         constitutionBlock(),

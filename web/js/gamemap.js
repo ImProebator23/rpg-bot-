@@ -27,6 +27,8 @@ const ISO = {
 };
 const LIBRARY = ["ru", "us", "uk", "de", "fr", "cn", "jp", "tr", "it", "ua", "pl", "es", "in"];
 const SECTIONS = [
+    ["focus", "🎯", "Фокусы"], ["industry", "🏭", "Заводы"], ["research", "🔬", "Наука"],
+    ["mobil", "🪖", "Призыв"],
     ["power", "🏛", "Страна"], ["constitution", "📖", "Законы"], ["reforms", "🏗", "Реформы"],
     ["diplomacy", "🤝", "Дипл."], ["army", "⚔️", "Армия"], ["orgs", "🌐", "Союзы"],
     ["advisors", "🧭", "Совет"], ["log", "📰", "Мир"]

@@ -3,6 +3,7 @@
 Только расчёты, без базы и сети.
 """
 
+import grand
 import war_orgs
 import war_reforms
 
@@ -96,6 +97,12 @@ def has_treaty(world, first, second, kinds):
     )
 
 
+def grand_bonus(state, key):
+    """Надбавка большой стратегии; у соседей и в кооперативе её нет."""
+
+    return state.get("grand", {}).get("bonus", {}).get(key, 0)
+
+
 def income(code, state, world, turn, theme=None):
     owned = sum(1 for owner in world["regions"].values() if owner == code)
     base = state["economy"] // 2 + 10 * owned
@@ -104,6 +111,7 @@ def income(code, state, world, turn, theme=None):
         base += 3 * war_orgs.bonus(world, theme, code, "income")
         base += 4 * state.get("reforms", {}).get("economy", 0)
         base += 5 * state.get("advisors", {}).get("economy", 0)
+        base += grand_bonus(state, "income")
 
     base += 8 * sum(
         1 for treaty in world["treaties"]
@@ -282,6 +290,19 @@ def production(code, player, theme, turn, notes):
     for unit, count in (player["orders"].get("build") or {}).items():
         info = theme["units"][unit]
         affordable = min(count, max(0, state["funds"]) // info["cost"])
+        stock = state.get("grand")
+
+        if stock:
+            gear, men = grand.needs(theme, unit)
+            enough = min(affordable, stock["equipment"] // gear,
+                         stock["manpower"] // men)
+
+            if enough < affordable:
+                notes.append(f"🪖 Не хватило снаряжения или людей: {info['name']}.")
+                affordable = count = enough
+
+            stock["equipment"] -= affordable * gear
+            stock["manpower"] -= affordable * men
 
         if affordable:
             state["funds"] -= affordable * info["cost"]
@@ -402,10 +423,12 @@ def battles(world, theme, turn, players, die, events, notes):
             defense *= 1 + 0.04 * war_orgs.bonus(
                 world, theme, defender_code, "defense"
             )
+            defense *= 1 + grand_bonus(defender["state"], "defense") / 100
         else:
             defender = None
             defense = NEUTRAL_DEFENSE
 
+        attack *= 1 + grand_bonus(attacker["state"], "attack") / 100
         won = attack > defense
         lost = lose(attacker["state"], share * (0.1 if won else 0.3))
         notes[code].append(f"⚔️ {name}: наши потери — {lost} ед.")

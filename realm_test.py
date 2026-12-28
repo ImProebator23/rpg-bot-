@@ -277,12 +277,65 @@ class RealmTests(unittest.TestCase):
         with self.assertRaises(realm.StoryError):
             realm.act(data, die(20), "peace", "de", "")
 
+    def test_grand_strategy_turns(self):
+        data = self.make(2026)
+        state = data["sides"]["ru"]["state"]
+        view = realm.present(data)["grand"]
+        self.assertEqual(len(view["focuses"]), 13)
+        g = state["grand"]
+        mil = g["mil"]
+
+        for action, kind in (("grand_focus", "i2"), ("grand_research", "x"),
+                             ("grand_draft", "3"), ("grand_build", "x"),
+                             ("grand_general", "x")):
+            with self.assertRaises(realm.StoryError):
+                realm.act(data, die(10), action, "", kind)
+
+        realm.act(data, die(10), "grand_focus", "", "i1")
+        realm.act(data, die(10), "grand_research", "", "weapons")
+        realm.act(data, die(10), "grand_research", "", "industry")
+        with self.assertRaises(realm.StoryError):
+            realm.act(data, die(10), "grand_research", "", "defense")
+        realm.act(data, die(10), "grand_build", "", "mil")
+        realm.act(data, die(10), "grand_general", "", "attack")
+
+        for _ in range(4):
+            realm.step(data, die(10))
+
+        self.assertIn("i1", g["done"])
+        self.assertEqual(g["mil"], mil + 1)
+        self.assertEqual(g["civ"], 5)
+        self.assertEqual(g["tech"], {"weapons": 1, "industry": 1})
+        self.assertGreaterEqual(g["bonus"]["attack"], 18)
+        self.assertGreater(g["equipment"], 80)
+
+        # Без снаряжения и людей войска не заказать.
+        g["equipment"], state["funds"] = 0, 1000
+        data["orders"] = {"build": {"infantry": 3}}
+        have = state["units"]["infantry"]
+        queued = len(state["queue"])
+        realm.step(data, die(10))
+        self.assertEqual(len(state["queue"]), queued)
+        self.assertEqual(state["units"]["infantry"], have)
+        self.assertEqual(state["funds"] >= 1000, True)
+
+    def test_every_genre_has_grand_strategy(self):
+        for genre in sorted(g for g in realm.THEMES if realm.eras_of(g)):
+            data = realm.build(genre, 0, 0, "custom", "Моя сторона")
+            view = realm.present(data)["grand"]
+            self.assertEqual(len(view["needs"]), 4)
+            realm.act(data, die(10), "grand_focus", "", "a1")
+            realm.step(data, die(10))
+            realm.step(data, die(10))
+            self.assertIn("a1", data["sides"][data["country"]]["state"]["grand"]["done"])
+
     def test_every_section_explains_itself(self):
         data = self.make(2026)
         guide = realm.present(data)["guide"]
 
         for key in ("power", "constitution", "bills", "laws", "reforms",
-                    "referendum", "diplomacy", "army", "orgs", "advisors", "log"):
+                    "referendum", "diplomacy", "army", "orgs", "advisors", "log",
+                    "focus", "industry", "research", "mobil"):
             self.assertTrue(guide[key], key)
             self.assertTrue(all(text.endswith(".") for text in guide[key]), key)
 
