@@ -25,6 +25,7 @@ let head = null;
 let data = null;
 let outlines = null;
 let outlineKey = "";
+let geometry = null;
 let storyId = null;
 let tab = "army";
 let busy = false;
@@ -90,6 +91,8 @@ async function loadOutlines() {
     } catch {
         outlines = [];
     }
+
+    geometry = null;
 }
 
 const mySide = () => data.sides.findIndex((item) => item.code === data.me);
@@ -103,43 +106,194 @@ function project(lon, lat) {
         canvas.clientHeight / 2 - (lat - camera.lat) * camera.scale * 1.3];
 }
 
+// Псевдослучайное число по названию провинции: очертания не меняются от кадра к кадру.
+function noise(text, salt) {
+    let value = salt;
+    for (const letter of text) value = (Math.imul(value, 31) + letter.charCodeAt(0)) >>> 0;
+    return (Math.imul(value, 2654435761) >>> 0) / 4294967296;
+}
+
+/**
+ * Неровные провинции (ячейки Вороного вокруг чуть смещённых центров).
+ * У каждой стороны многоугольника запомнен сосед — по нему рисуется граница держав.
+ */
+function shapes() {
+    const key = `${data.map}|${data.cells.length}|${data.cells[0]?.[0]}`;
+    if (geometry?.key === key) return geometry;
+
+    const centers = data.cells.map(([id, lon, lat, width]) =>
+        [lon + (noise(id, 7) - 0.5) * width * 0.55, lat + (noise(id, 13) - 0.5) * 1.6, width]);
+    const bands = new Map();
+    centers.forEach((point, index) => {
+        const band = Math.floor(point[1] / 6);
+        if (!bands.has(band)) bands.set(band, []);
+        bands.get(band).push(index);
+    });
+
+    const polygons = centers.map(([x, y, width], index) => {
+        // На настоящей карте лишнее срежут берега, на выдуманной берег скругляется сам.
+        const w = Math.max(width, 3) * (data.map ? 1.05 : 0.75);
+        const h = data.map ? 5 : 2.3;
+        // [долгота, широта, номер соседа за стороной, начинающейся в этой вершине]
+        let shape = [[-1, -0.45], [-0.45, -1], [0.45, -1], [1, -0.45], [1, 0.45], [0.45, 1], [-0.45, 1], [-1, 0.45]]
+            .map(([px, py]) => [x + px * w, y + py * h, -1]);
+        const band = Math.floor(y / 6);
+
+        for (const other of [band - 1, band, band + 1].flatMap((item) => bands.get(item) || [])) {
+            const [ox, oy, ow] = centers[other];
+            if (other === index || Math.abs(oy - y) > 9 || Math.abs(ox - x) > (width + ow) * 1.3) continue;
+            const nx = ox - x;
+            const ny = oy - y;
+            const limit = (nx * (x + ox) + ny * (y + oy)) / 2;
+            const next = [];
+
+            shape.forEach((from, at) => {
+                const to = shape[(at + 1) % shape.length];
+                const a = nx * from[0] + ny * from[1] - limit;
+                const b = nx * to[0] + ny * to[1] - limit;
+                if (a <= 0) next.push(from);
+                if ((a <= 0) !== (b <= 0)) {
+                    const t = a / (a - b);
+                    next.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t,
+                        a <= 0 ? other : from[2]]);
+                }
+            });
+            shape = next;
+        }
+
+        return shape;
+    });
+
+    // Суша одним контуром: провинции обрезаются по настоящим берегам.
+    let land = null;
+
+    if (outlines?.length) {
+        land = new Path2D();
+
+        for (const country of outlines) {
+            for (const ring of country.rings) {
+                let turn = 0;
+                for (let i = 0; i < ring.length; i += 2) {
+                    // Контур через край света продолжается, а не тянется через всю карту.
+                    if (i && ring[i] - ring[i - 2] > 1800) turn -= 3600;
+                    if (i && ring[i] - ring[i - 2] < -1800) turn += 3600;
+                    const lon = (ring[i] + turn) / 10;
+                    if (i) land.lineTo(lon, -ring[i + 1] / 10);
+                    else land.moveTo(lon, -ring[i + 1] / 10);
+                }
+                land.closePath();
+            }
+        }
+    }
+
+    geometry = { key, centers, polygons, land };
+    return geometry;
+}
+
+/** Провинция под пальцем — та, чей центр ближе всего. */
 function cellAt(x, y) {
     const lon = camera.lon + (x - canvas.clientWidth / 2) / camera.scale;
     const lat = camera.lat - (y - canvas.clientHeight / 2) / (camera.scale * 1.3);
-    return data.cells.find((cell) => Math.abs(cell[2] - lat) <= 1.5 && Math.abs(cell[1] - lon) <= cell[3] / 2);
+    const { centers } = shapes();
+    let best = -1;
+    let near = Infinity;
+
+    centers.forEach(([cx, cy, width], index) => {
+        const distance = (cx - lon) ** 2 + (cy - lat) ** 2;
+        if (distance < near && Math.abs(cx - lon) <= Math.max(width, 3) && Math.abs(cy - lat) <= 2.6) {
+            near = distance;
+            best = index;
+        }
+    });
+
+    return data.cells[best];
 }
 
 function draw() {
     if (!data || !canvas.clientWidth) return;
     const ratio = window.devicePixelRatio || 1;
-    canvas.width = canvas.clientWidth * ratio;
-    canvas.height = canvas.clientHeight * ratio;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
     const pen = canvas.getContext("2d");
     pen.scale(ratio, ratio);
     pen.fillStyle = "#0e1a33";
-    pen.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    pen.fillRect(0, 0, width, height);
+    pen.lineJoin = "round";
 
-    const byId = new Map(data.cells.map((cell) => [cell[0], cell]));
+    const { centers, polygons, land } = shapes();
+    const byId = new Map(data.cells.map((cell, index) => [cell[0], [cell[0], centers[index][0], centers[index][1]]]));
+    const trace = (points) => {
+        pen.beginPath();
+        points.forEach((point, at) => {
+            const [x, y] = project(point[0], point[1]);
+            if (at) pen.lineTo(x, y);
+            else pen.moveTo(x, y);
+        });
+    };
+    const visible = data.cells.map((cell, index) => {
+        const [x, y] = project(centers[index][0], centers[index][1]);
+        const reach = cell[3] * camera.scale * 2 + 8 * camera.scale;
+        return x > -reach && y > -reach && x < width + reach && y < height + reach;
+    });
 
-    for (const [, lon, lat, width, owner, supplied] of data.cells) {
-        const [x, y] = project(lon - width / 2, lat + 1.5);
-        const w = width * camera.scale;
-        const h = 3 * camera.scale * 1.3;
-        if (x + w < 0 || y + h < 0 || x > canvas.clientWidth || y > canvas.clientHeight) continue;
-        pen.globalAlpha = owner < 0 ? 1 : 0.8;
+    pen.save();
+
+    if (land) {
+        const scale = camera.scale;
+        pen.setTransform(ratio * scale, 0, 0, ratio * scale * 1.3,
+            ratio * (width / 2 - camera.lon * scale), ratio * (height / 2 + camera.lat * scale * 1.3));
+        pen.fillStyle = "#39425c";
+        pen.fill(land, "evenodd");
+        pen.clip(land, "evenodd");
+        pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+
+    data.cells.forEach(([, , , , owner, supplied], index) => {
+        if (!visible[index]) return;
+        trace(polygons[index]);
+        pen.closePath();
         pen.fillStyle = owner < 0 ? "#39425c" : COLORS[owner % COLORS.length];
-        pen.fillRect(x + 0.5, y + 0.5, w - 1, h - 1);
+        pen.globalAlpha = owner < 0 ? 1 : 0.82;
+        pen.fill();
         pen.globalAlpha = 1;
+        pen.lineWidth = 0.7;
+        pen.strokeStyle = "rgba(10, 12, 24, .45)";
+        pen.stroke();
 
         // Свои провинции без снабжения перечёркнуты.
         if (owner === mySide() && !supplied) {
-            pen.strokeStyle = "#1a0505";
+            const [x, y] = project(centers[index][0], centers[index][1]);
+            const size = camera.scale * 1.2;
             pen.beginPath();
-            pen.moveTo(x, y);
-            pen.lineTo(x + w, y + h);
+            pen.moveTo(x - size, y - size);
+            pen.lineTo(x + size, y + size);
+            pen.moveTo(x + size, y - size);
+            pen.lineTo(x - size, y + size);
+            pen.lineWidth = 2;
+            pen.strokeStyle = "#1a0505";
             pen.stroke();
         }
-    }
+    });
+
+    // Границы держав и линия фронта.
+    data.cells.forEach(([, , , , owner], index) => {
+        if (!visible[index] || owner < 0) return;
+        const shape = polygons[index];
+
+        shape.forEach((from, at) => {
+            const next = data.cells[from[2]];
+            if (!next || next[4] === owner) return;
+            const war = next[4] >= 0 && [owner, next[4]].includes(mySide()) &&
+                data.sides[owner === mySide() ? next[4] : owner].enemy;
+            trace([from, shape[(at + 1) % shape.length]]);
+            pen.lineWidth = war ? 4 : 2.2;
+            pen.strokeStyle = war ? "#ff5340" : "#0b0d18";
+            pen.stroke();
+        });
+    });
+    pen.restore();
 
     pen.strokeStyle = "rgba(8, 10, 20, .75)";
     pen.lineWidth = 1.2;
@@ -213,6 +367,27 @@ function draw() {
         pen.fillStyle = "#fff";
         pen.fillText(`${units.some((unit) => unit.icon === "arm") ? "⬭" : "✕"} ${units.length}`, x, y);
     }
+
+    // Названия держав поверх их земель.
+    pen.textAlign = "center";
+    pen.textBaseline = "middle";
+    pen.font = `bold ${Math.max(11, Math.min(22, camera.scale * 1.4))}px sans-serif`;
+    pen.lineWidth = 3;
+    pen.strokeStyle = "rgba(0, 0, 0, .7)";
+    pen.fillStyle = "#ffffff";
+
+    data.sides.forEach((item, side) => {
+        const own = data.cells.flatMap((cell, index) => (cell[4] === side ? [centers[index]] : []));
+        if (!own.length) return;
+        const middle = [0, 1].map((axis) => own.reduce((sum, point) => sum + point[axis], 0) / own.length);
+        // Подпись ставится на своей провинции, ближайшей к середине владений.
+        const spot = own.reduce((best, point) => ((point[0] - middle[0]) ** 2 + (point[1] - middle[1]) ** 2 <
+            (best[0] - middle[0]) ** 2 + (best[1] - middle[1]) ** 2 ? point : best));
+        const [x, y] = project(spot[0], spot[1]);
+        const name = item.name.replace(/^[^\p{L}]+/u, "").toUpperCase();
+        pen.strokeText(name, x, y + 20);
+        pen.fillText(name, x, y + 20);
+    });
 }
 
 function tap(x, y) {

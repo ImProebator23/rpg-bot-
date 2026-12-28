@@ -294,6 +294,10 @@
 .front-side p { margin: 0; font-size: 13px; }
 .front-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .front-dialog button { padding: 6px 10px; font-size: 13px; min-height: 0; }
+.city-list { display: flex; flex-direction: column; gap: 4px; }
+.city-list button, .city-dialog .front-side > button { text-align: left; }
+.city-place { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid #c9a227; border-radius: 10px; }
+.city-credit { position: absolute; right: 4px; bottom: 4px; padding: 2px 6px; border-radius: 4px; background: rgba(255, 255, 255, .85); color: #1a3d6d; font-size: 11px; }
 .front-dialog button.is-on { border-color: #c9a227; color: #ffd86b; }
 @media (max-width: 760px) {
     .front-body { flex-direction: column; }

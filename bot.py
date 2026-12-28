@@ -71,7 +71,9 @@ WEB_CONTENT_SECURITY_POLICY = (
     "script-src 'self' https://telegram.org; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: https:; "
-    "connect-src 'self' https://rpg-bot-iq7g.onrender.com; "
+    "connect-src 'self' https://rpg-bot-iq7g.onrender.com "
+    "https://nominatim.openstreetmap.org https://overpass-api.de "
+    "https://maps.mail.ru; "
     "object-src 'none'; base-uri 'none'; form-action 'self'; "
     "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
 )

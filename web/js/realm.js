@@ -11,6 +11,7 @@ import { getChatState } from "./chat.js";
 import { showToast } from "./app.js";
 import { byId, el } from "./ui.js";
 import { openFront } from "./front.js";
+import { CITY_GENRES, openCity } from "./citymap.js";
 
 const RESOLUTIONS = {
     condemn: "Осуждение",
@@ -759,10 +760,15 @@ function panel() {
         el("p", "war-stats", data.stats.map(([title, value]) => `${title} ${value}`).join(" · ")),
         el("p", "war-stats", `${data.money}: ${data.funds} (доход ${income})`),
         button("⏭ Следующий ход державы", () => send("/next", {}, "Ход державы сделан")),
-        button("🗺 Открыть фронт", () => {
-            dialog.close();
-            openFront();
-        }),
+        CITY_GENRES.has(getChatState().game?.genre)
+            ? button("🏙 Города и улицы", () => {
+                dialog.close();
+                openCity();
+            })
+            : button("🗺 Открыть фронт", () => {
+                dialog.close();
+                openFront();
+            }),
         ...questBlocks(),
         block("log", "📰 Журнал событий",
             ...(data.log.length ? [...data.log].reverse().map(line) : [line("Пока событий нет.")])),

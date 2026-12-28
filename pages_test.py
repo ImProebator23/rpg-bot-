@@ -23,6 +23,19 @@ class PagesTests(unittest.TestCase):
                      "/offline", "/sw.js", "/icon-192.png", "/icon-512.png"):
             self.assertIn(f'@app.get("{path}")', server)
 
+    def test_city_map_hosts_are_allowed(self):
+        server = read("bot.py")
+        screen = read("web", "js", "citymap.js")
+
+        for host in ("https://nominatim.openstreetmap.org",
+                     "https://overpass-api.de", "https://maps.mail.ru"):
+            self.assertIn(host, screen)
+            self.assertIn(host, server)
+
+        # Картам положен адрес сайта и подпись об источнике.
+        self.assertIn('referrerPolicy = "origin"', screen)
+        self.assertIn("участники OpenStreetMap", screen)
+
     def test_offline_program_opens_existing_pages(self):
         program = read("desktop", "offline.js")
 

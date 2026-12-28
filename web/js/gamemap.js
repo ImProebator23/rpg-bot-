@@ -13,6 +13,7 @@ import { buildWorld } from "./gameworld.js";
 import { loadEra, snapshotFor, storyYear } from "./era.js";
 import { openRealm } from "./realm.js";
 import { openFront } from "./front.js";
+import { CITY_GENRES, openCity } from "./citymap.js";
 import { setFullscreen } from "./screen.js";
 import { showToast } from "./app.js";
 import { byId, el } from "./ui.js";
@@ -141,8 +142,10 @@ function renderRail() {
             el("div", "gm-figure", `${value}`), el("small", "", title));
     }
 
-    const war = button("", () => openFront(), "gm-rail-button gm-front");
-    war.append(el("span", "gm-icon", "🗺"), el("span", "", "Фронт"));
+    // В жанрах повседневной жизни вместо фронта — настоящая карта страны.
+    const city = CITY_GENRES.has(getChatState().game?.genre);
+    const war = button("", () => (city ? openCity() : openFront()), "gm-rail-button gm-front");
+    war.append(el("span", "gm-icon", city ? "🏙" : "🗺"), el("span", "", city ? "Улицы" : "Фронт"));
     nodes.push(war);
 
     for (const [key, icon, title] of SECTIONS) {
@@ -559,7 +562,16 @@ function setMode(next, remember = true) {
 }
 
 export function initializeGameMap() {
-    byId("chat-map")?.addEventListener("click", () => setMode(mode === "off" ? "window" : "off"));
+    byId("chat-map")?.addEventListener("click", () => {
+        setMode(mode === "off" ? "window" : "off");
+        if (mode !== "off" && CITY_GENRES.has(getChatState().game?.genre)) openCity();
+    });
+
+    // Адрес, выбранный на карте страны, становится действием героя.
+    document.addEventListener("rpg:order", (event) => {
+        if (mode === "off") setMode("window");
+        order(event.detail);
+    });
 
     document.addEventListener("rpg:chat-state", () => {
         const chat = getChatState();
