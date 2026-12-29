@@ -48,6 +48,7 @@ import { initializeAdmin } from "./admin.js";
 import { initializeExtras } from "./extras.js";
 import { initializeSheet } from "./sheet.js";
 import { initializeCoop } from "./coop.js";
+import { initializeBunker } from "./bunker.js";
 import { initializeShop } from "./shop.js";
 import { initializeRealm } from "./realm.js";
 import { initializeGameMap } from "./gamemap.js";
@@ -1080,6 +1081,7 @@ async function startApplication() {
     initializeExtras();
     initializeSheet();
     initializeCoop();
+    initializeBunker();
     initializeShop();
     initializeRealm();
     initializeGameMap();

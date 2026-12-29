@@ -1,5 +1,6 @@
 from bot import create_app
 
+from api_bunker import register_bunker_routes
 from api_coop import register_coop_routes
 from api_images import register_image_routes
 from api_login import register_login_routes
@@ -164,6 +165,7 @@ def create_api_app():
     register_war_routes(app)
     register_login_routes(app)
     register_realm_routes(app)
+    register_bunker_routes(app)
     return app
 
 

@@ -303,3 +303,32 @@
     .front-body { flex-direction: column; }
     .front-side { width: auto; height: 42%; border-left: 0; border-top: 1px solid var(--border); }
 }
+
+/* Настольная игра «Бункер» */
+.bunker-banner { display: flex; align-items: center; gap: 14px; width: 100%; margin: 0 0 18px; padding: 16px; text-align: left; color: #f3ead2; background: linear-gradient(120deg, #2b2a1c, #3d2a18); border: 1px solid #c9a227; border-radius: 16px; cursor: pointer; }
+.bunker-banner .genre-icon { font-size: 34px; }
+.bunker-banner span:last-child { display: flex; flex-direction: column; gap: 4px; }
+.bunker-banner small { color: #d8cfae; }
+.bunker-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; flex: 1; }
+.bunker-board { overflow-y: auto; min-width: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.bunker-board > * { flex: none; }
+.bunker-field { display: flex; flex-direction: column; gap: 4px; }
+.bunker-code { font-size: 28px; font-weight: 700; letter-spacing: 4px; user-select: all; }
+.bunker-story, .bunker-actions, .bunker-mine { display: flex; flex-direction: column; gap: 6px; }
+.bunker-actions { padding: 10px; border: 1px solid #5a6a9a; border-radius: 10px; }
+.bunker-players { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.bunker-player { display: flex; flex-direction: column; gap: 2px; padding: 8px; border: 1px solid #2a3150; border-radius: 10px; font-size: 13px; color: #8d96b5; overflow-wrap: anywhere; }
+.bunker-player strong, .bunker-player .is-open { color: #e8ecfb; }
+.bunker-player.is-you { border-color: #c9a227; }
+.bunker-player.is-out { opacity: .65; }
+.bunker-talk { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #2a3150; padding: 8px; gap: 8px; }
+.bunker-talk[hidden] { display: none; }
+.bunker-messages { flex: 1; overflow-y: auto; min-height: 0; overflow-wrap: anywhere; }
+.bunker-say { display: flex; gap: 6px; }
+.bunker-say input { flex: 1; min-width: 0; }
+.bunker-board button { white-space: normal; }
+@media (max-width: 760px) {
+    .bunker-body { display: flex; flex-direction: column; }
+    .bunker-board { flex: 1; }
+    .bunker-talk { flex: none; height: 30%; border-left: 0; border-top: 1px solid #2a3150; }
+}

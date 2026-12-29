@@ -12,6 +12,7 @@ from flask import jsonify, request
 
 import auth
 import bot_staff
+import bunker
 import config
 import coop
 import progress
@@ -1028,6 +1029,18 @@ def dispatch(user, command, args):
     if command == "start":
         if len(args) == 1 and args[0].upper().startswith("PATH-"):
             return activate_invite(user, args)
+
+        table = bunker.parse_code(args[0]) if len(args) == 1 else None
+
+        if table and auth.has_access(user):
+            return send_message(
+                uid,
+                "☢ Тебя зовут за стол «Бункера».",
+                [[{
+                    "text": "🎮 Сесть за стол",
+                    "web_app": {"url": f"{config.WEB_APP_URL}?bunker={table}"},
+                }]],
+            )
 
         code = coop.parse_code(args[0]) if len(args) == 1 else None
 
