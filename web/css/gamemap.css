@@ -332,3 +332,38 @@
     .bunker-board { flex: 1; }
     .bunker-talk { flex: none; height: 30%; border-left: 0; border-top: 1px solid #2a3150; }
 }
+
+/* Жанры обычной жизни: настоящая карта города и свои разделы. */
+.game-map.is-city { color: #eef0fb; background: #aad3df; }
+.game-map.is-city .gm-news, .game-map.is-city .gm-layers { display: none; }
+.game-map.is-city .gm-rail .gm-rail-button { padding: 4px 0; font-size: 10px; }
+.gm-stage canvas { touch-action: none; }
+.gm-rail .gm-rail-button.is-on { border-color: #46d6b0; }
+.gm-dock .city-credit { position: static; }
+.game-map.is-city .gm-panel { width: 280px; }
+.game-map.is-city .gm-panel h4.city-sub { margin: 10px 0 0; font-size: 13px; color: #ffe4a3; }
+.game-map.is-city .gm-panel .coop-input { width: 100%; box-sizing: border-box; margin-top: 6px; }
+.game-map.is-city .gm-panel button { white-space: normal; overflow-wrap: anywhere; }
+.game-map.is-city .gm-panel .city-place { margin-bottom: 6px; }
+.city-home { font-weight: 600; overflow-wrap: anywhere; }
+.game-map.is-city .gm-card { gap: 3px; }
+@media (min-width: 901px) {
+    .game-map.is-city.has-panel .gm-banner { right: 296px; }
+    .game-map.is-city:not(.is-full).has-panel .gm-dock { right: 296px; max-width: calc(100% - 388px); }
+}
+@media (min-width: 1100px) {
+    .game-map.is-city.is-full .gm-banner { left: 82px; right: 356px; }
+    .game-map.is-city.is-full.has-panel .gm-banner { left: 370px; right: 356px; }
+}
+@media (max-width: 900px) {
+    .game-map.is-city .gm-panel { width: auto; }
+    .game-map.is-city.is-full .gm-panel { max-height: calc(100% - 290px - var(--gm-top, 0px)); }
+    /* В маленьком окне разделы идут строкой внизу, панель открывается над ними. */
+    .game-map.is-city:not(.is-full) .gm-rail { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); top: auto; right: 8px; width: auto; }
+    .game-map.is-city:not(.is-full) .gm-rail .gm-rail-button { flex-direction: row; justify-content: center; gap: 3px; min-width: 0; padding: 5px 1px; font-size: 10px; }
+    .game-map.is-city:not(.is-full) .gm-rail .gm-icon { font-size: 12px; }
+    .game-map.is-city:not(.is-full) .gm-dock { bottom: 74px; left: auto; }
+    .game-map.is-city:not(.is-full) .gm-clock { display: none; }
+    .game-map.is-city:not(.is-full) .gm-panel { top: 8px; bottom: 74px; left: 8px; right: 8px; max-height: none; z-index: 4; }
+    .game-map.is-city:not(.is-full).has-panel .gm-dock, .game-map.is-city:not(.is-full).has-panel .gm-banner { display: none; }
+}

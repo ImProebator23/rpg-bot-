@@ -8,12 +8,12 @@
 import { getChatState } from "./chat.js";
 import { showToast } from "./app.js";
 import { el } from "./ui.js";
+import { createTileMap, credit, MAX_ZOOM } from "./tilemap.js";
 
 // Жанры повседневной жизни: вместо фронта у них карта страны.
 export const CITY_GENRES = new Set(["real_life", "romance", "detective", "crime",
     "business", "spy", "horror", "superheroes", "zombie"]);
 
-const TILES = "https://tile.openstreetmap.org";
 const SEARCH = "https://nominatim.openstreetmap.org";
 const LISTS = ["https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
@@ -25,10 +25,10 @@ const CODES = ("AD AE AF AG AI AL AM AO AR AS AT AU AW AX AZ BA BB BD BE BF BG B
     "SA SB SC SD SE SG SH SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TK TL TM TN TO TR TT TV TW TZ " +
     "UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW").split(" ");
 const SHOWN = 150;
-const MAX_ZOOM = 19;
 
 let dialog = null;
 let canvas = null;
+let map = null;
 let side = null;
 let head = null;
 let storyId = null;
@@ -45,7 +45,6 @@ let asked = 0;
 let lastSearch = 0;
 const saved = { cc: "", lon: 37.6, lat: 55.75, zoom: 3, home: null };
 const camera = { lon: 37.6, lat: 55.75, zoom: 3 };
-const tiles = new Map();
 const lists = new Map();
 
 const storageKey = () => `path_rpg_v4_city:${storyId}`;
@@ -100,7 +99,7 @@ function row(...nodes) {
 // Данные карты
 // ------------------------------------------------------------
 
-async function search(path, params) {
+export async function search(path, params) {
     // Правила сервиса: не чаще одного запроса в секунду.
     const wait = lastSearch + 1100 - Date.now();
     lastSearch = Date.now() + Math.max(0, wait);
@@ -112,7 +111,7 @@ async function search(path, params) {
     return response.json();
 }
 
-async function overpass(text) {
+export async function overpass(text) {
     if (lists.has(text)) return lists.get(text);
 
     for (const server of LISTS) {
@@ -187,77 +186,7 @@ async function busy(text, work) {
 // Карта
 // ------------------------------------------------------------
 
-const worldSize = (zoom) => 256 * 2 ** zoom;
-
-function toWorld(lon, lat, zoom) {
-    const size = worldSize(zoom);
-    const sin = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180);
-    return [(lon + 180) / 360 * size, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size];
-}
-
-function fromWorld(x, y, zoom) {
-    const size = worldSize(zoom);
-    return [((x / size * 360) % 360 + 360) % 360 - 180,
-        Math.atan(Math.sinh(Math.PI * (1 - 2 * y / size))) * 180 / Math.PI];
-}
-
-function pointAt(x, y) {
-    const [cx, cy] = toWorld(camera.lon, camera.lat, camera.zoom);
-    return fromWorld(cx + x - canvas.clientWidth / 2, cy + y - canvas.clientHeight / 2, camera.zoom);
-}
-
-function screenAt(lon, lat) {
-    const [cx, cy] = toWorld(camera.lon, camera.lat, camera.zoom);
-    const [x, y] = toWorld(lon, lat, camera.zoom);
-    return [x - cx + canvas.clientWidth / 2, y - cy + canvas.clientHeight / 2];
-}
-
-function tile(z, x, y) {
-    const key = `${z}/${x}/${y}`;
-    let image = tiles.get(key);
-
-    if (!image) {
-        image = new Image();
-        image.referrerPolicy = "origin";
-        image.onload = draw;
-        image.onerror = () => setTimeout(() => tiles.delete(key), 5000);
-        image.src = `${TILES}/${key}.png`;
-        tiles.set(key, image);
-        if (tiles.size > 300) tiles.delete(tiles.keys().next().value);
-    }
-
-    return image;
-}
-
-function draw() {
-    if (!dialog?.open || !canvas.clientWidth) return;
-    const ratio = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    canvas.width = width * ratio;
-    canvas.height = height * ratio;
-    const pen = canvas.getContext("2d");
-    pen.scale(ratio, ratio);
-    pen.fillStyle = "#aad3df";
-    pen.fillRect(0, 0, width, height);
-
-    const z = Math.max(0, Math.min(MAX_ZOOM, Math.round(camera.zoom)));
-    const size = 256 * 2 ** (camera.zoom - z);
-    const [cx, cy] = toWorld(camera.lon, camera.lat, camera.zoom);
-    const left = cx - width / 2;
-    const top = cy - height / 2;
-    const count = 2 ** z;
-
-    for (let x = Math.floor(left / size); x * size < left + width; x += 1) {
-        for (let y = Math.floor(top / size); y * size < top + height; y += 1) {
-            if (y < 0 || y >= count) continue;
-            const image = tile(z, ((x % count) + count) % count, y);
-            if (image.complete && image.naturalWidth) {
-                pen.drawImage(image, x * size - left, y * size - top, size + 0.5, size + 0.5);
-            }
-        }
-    }
-
+function marks(pen, screenAt) {
     const mark = (point, icon) => {
         if (!point) return;
         const [x, y] = screenAt(point.lon, point.lat);
@@ -270,13 +199,8 @@ function draw() {
     mark(place, "📍");
 }
 
-function zoomBy(step, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
-    const [lon, lat] = pointAt(x, y);
-    camera.zoom = Math.max(2, Math.min(MAX_ZOOM, camera.zoom + step));
-    // Точка под пальцем остаётся на месте.
-    const [px, py] = toWorld(lon, lat, camera.zoom);
-    [camera.lon, camera.lat] = fromWorld(px - x + canvas.clientWidth / 2, py - y + canvas.clientHeight / 2, camera.zoom);
-    draw();
+function draw() {
+    if (dialog?.open) map.draw();
 }
 
 function go(point, zoom) {
@@ -288,60 +212,13 @@ function go(point, zoom) {
 
 /** Нажатие по карте узнаёт адрес этого места. */
 function tap(x, y) {
-    const [lon, lat] = pointAt(x, y);
+    const [lon, lat] = map.pointAt(x, y);
     const zoom = Math.max(3, Math.min(18, Math.round(camera.zoom)));
     busy("Узнаю адрес…", async () => {
         const answer = await search("reverse", { lat: lat.toFixed(6), lon: lon.toFixed(6), zoom });
         if (!answer.display_name) throw new Error("Здесь нет адреса. Приблизь карту.");
         place = { title: answer.display_name, lat, lon };
     });
-}
-
-function controls() {
-    const points = new Map();
-    let moved = 0;
-    let spread = 0;
-
-    canvas.addEventListener("pointerdown", (event) => {
-        canvas.setPointerCapture(event.pointerId);
-        points.set(event.pointerId, [event.offsetX, event.offsetY]);
-        if (points.size === 1) moved = 0;
-        spread = 0;
-    });
-    canvas.addEventListener("pointermove", (event) => {
-        const before = points.get(event.pointerId);
-        if (!before) return;
-        points.set(event.pointerId, [event.offsetX, event.offsetY]);
-
-        if (points.size > 1) {
-            const [a, b] = [...points.values()];
-            const now = Math.hypot(a[0] - b[0], a[1] - b[1]);
-            if (spread && now) zoomBy(Math.log2(now / spread), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-            spread = now;
-            moved = 99;
-            return;
-        }
-
-        const dx = event.offsetX - before[0];
-        const dy = event.offsetY - before[1];
-        moved += Math.abs(dx) + Math.abs(dy);
-        const [cx, cy] = toWorld(camera.lon, camera.lat, camera.zoom);
-        [camera.lon, camera.lat] = fromWorld(cx - dx, cy - dy, camera.zoom);
-        draw();
-    });
-
-    const up = (event) => {
-        if (!points.delete(event.pointerId) || points.size) return;
-        if (event.type === "pointerup" && moved < 8) tap(event.offsetX, event.offsetY);
-        else remember();
-        spread = 0;
-    };
-    canvas.addEventListener("pointerup", up);
-    canvas.addEventListener("pointercancel", up);
-    canvas.addEventListener("wheel", (event) => {
-        event.preventDefault();
-        zoomBy(event.deltaY < 0 ? 0.5 : -0.5, event.offsetX, event.offsetY);
-    }, { passive: false });
 }
 
 // ------------------------------------------------------------
@@ -518,23 +395,19 @@ function build() {
     canvas = el("canvas");
     canvas.setAttribute("aria-label", "Карта с городами и улицами");
     const zooms = el("div", "front-zoom");
-    zooms.append(button("+", () => zoomBy(1)), button("−", () => zoomBy(-1)));
-    const credit = el("a", "city-credit", "© участники OpenStreetMap");
-    credit.href = "https://www.openstreetmap.org/copyright";
-    credit.target = "_blank";
-    credit.rel = "noopener";
-    credit.dataset.noDot = "";
-    stage.append(canvas, zooms, credit);
+    zooms.append(button("+", () => map.zoomBy(1)), button("−", () => map.zoomBy(-1)));
+    stage.append(canvas, zooms, credit());
     side = el("div", "front-side");
     frame.append(stage, side);
     dialog.append(head, frame);
     document.body.append(dialog);
-    controls();
+    map = createTileMap(canvas, { camera, onTap: tap, onSettle: remember, overlay: marks });
     new ResizeObserver(draw).observe(stage);
     dialog.addEventListener("close", remember);
 }
 
-export function openCity() {
+/** town — город героя из карты в чате: карта страны открывается прямо на нём. */
+export function openCity(town = null) {
     const id = getChatState().storyId;
     if (!id) return;
     if (!dialog) build();
@@ -549,6 +422,17 @@ export function openCity() {
         query = "";
         filter = "";
         view = "cities";
+    }
+
+    if (town) {
+        if (town.cc && town.cc !== saved.cc) {
+            saved.cc = town.cc;
+            cities = null;
+            streets = null;
+            found = [];
+        }
+        Object.assign(camera, { lon: town.lon, lat: town.lat, zoom: Math.min(MAX_ZOOM, 12) });
+        remember();
     }
 
     dialog.showModal();

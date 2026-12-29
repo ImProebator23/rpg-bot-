@@ -33,8 +33,17 @@ class PagesTests(unittest.TestCase):
             self.assertIn(host, server)
 
         # Картам положен адрес сайта и подпись об источнике.
-        self.assertIn('referrerPolicy = "origin"', screen)
-        self.assertIn("участники OpenStreetMap", screen)
+        tiles = read("web", "js", "tilemap.js")
+        self.assertIn('referrerPolicy = "origin"', tiles)
+        self.assertIn("участники OpenStreetMap", tiles)
+
+    def test_city_genres_have_no_war_screen(self):
+        screen = read("web", "js", "cityplay.js")
+
+        for word in ("openFront", "openRealm", "globe", "Армия", "Заводы", "Призыв"):
+            self.assertNotIn(word, screen)
+
+        self.assertIn("showCity(storyId, genre)", read("web", "js", "gamemap.js"))
 
     def test_offline_program_opens_existing_pages(self):
         program = read("desktop", "offline.js")

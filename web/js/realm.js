@@ -750,7 +750,42 @@ function questBlocks() {
         }))])), buildings];
 }
 
+// В жанрах обычной жизни нет государства: только своя команда и своё дело.
+function circlePanel() {
+    const marks = /^(🤝|🧭|🏆|🩸|🕯|❤️|🏗|🔥)/u;
+    const news = data.log.filter((text) => marks.test(text)).reverse().slice(0, 8);
+    const { team, base } = data.quests;
+
+    return [
+        el("h3", "", `${team.title} и ${base.title}`),
+        line(`${data.money}: ${data.funds}`),
+        button("⏭ Прошло время: получить итоги", () => send("/next", {}, "Время прошло")),
+        ...questBlocks(),
+        block("log", "📰 Что было", ...(news.length ? news.map(line) : [line("Пока событий нет.")]))
+    ];
+}
+
+const cityStory = () => CITY_GENRES.has(getChatState().game?.genre);
+
+// Круг героя заводится сам: выбирать эпоху и сторону тут незачем.
+async function startCircle() {
+    const { options } = data;
+    const setting = options.settings.find((item) => item.code === options.setting);
+    if (!cityStory() || data.configured || !setting?.sides) return;
+
+    data = await api.post(path("/setup"), {
+        setting: setting.code, year: Number(options.year), era: 0, country: setting.sides[0][0], name: ""
+    });
+}
+
 function panel() {
+    if (cityStory() && data.quests) {
+        for (const key of ["quests", "quests-base"]) {
+            if (!opened.has(key)) opened.set(key, true);
+        }
+        return circlePanel();
+    }
+
     const income = `${data.income >= 0 ? "+" : ""}${data.income}`;
 
     return [
@@ -760,7 +795,7 @@ function panel() {
         el("p", "war-stats", data.stats.map(([title, value]) => `${title} ${value}`).join(" · ")),
         el("p", "war-stats", `${data.money}: ${data.funds} (доход ${income})`),
         button("⏭ Следующий ход державы", () => send("/next", {}, "Ход державы сделан")),
-        CITY_GENRES.has(getChatState().game?.genre)
+        cityStory()
             ? button("🏙 Города и улицы", () => {
                 dialog.close();
                 openCity();
@@ -797,6 +832,7 @@ function render() {
     const body = dialog.querySelector(".sheet-body");
     const scroll = dialog.scrollTop;
     body.replaceChildren(...(!data.configured || choosing ? setupForm() : panel()));
+    dialog.querySelector("h2").textContent = cityStory() ? "🤝 Мой круг" : "🏛 Государство";
     dialog.scrollTop = scroll;
 }
 
@@ -834,6 +870,7 @@ export async function openRealm(section = "") {
 
     try {
         data = await api.get(path());
+        await startCircle();
         render();
         dialog.showModal();
         dialog.querySelector(`[data-key="${CSS.escape(section)}"]`)?.scrollIntoView({ block: "start" });
@@ -849,6 +886,16 @@ export function initializeRealm() {
 
     document.addEventListener("rpg:chat-state", () => {
         const control = byId("chat-realm");
-        if (control) control.disabled = !getChatState().game;
+        if (!control) return;
+        const { game } = getChatState();
+        control.disabled = !game;
+
+        // В повседневных жанрах кнопка открывает круг героя, а не государство.
+        const circle = cityStory();
+        const name = circle ? "Мой круг" : "Государство";
+        control.hidden = game?.genre === "real_life";
+        control.title = name;
+        control.setAttribute("aria-label", name);
+        control.firstElementChild.textContent = circle ? (game.genre === "romance" ? "💞" : "🤝") : "🏛";
     });
 }
