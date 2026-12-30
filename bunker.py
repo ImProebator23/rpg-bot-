@@ -11,6 +11,7 @@ import threading
 
 import bunker_data as data
 import bunker_live
+import bunker_social
 import bunker_world
 from database import db
 from stories import StoryError
@@ -47,12 +48,17 @@ DECKS = {
     "trait": data.TRAITS, "phobia": data.PHOBIAS, "secret": data.SECRETS,
 }
 # Версия правил: партии старого образца возвращаются в комнату ожидания.
-RULES_VERSION = 2
+RULES_VERSION = 3
 MODES = {"basic": "Базовый", "story": "История выживания"}
-BOT_NAMES = (
-    "Аркадий", "Вера", "Глеб", "Дарина", "Егор", "Жанна", "Захар", "Инга",
-    "Кирилл", "Лада", "Матвей", "Нина", "Олег", "Полина", "Роман", "Софья",
+MALE_NAMES = (
+    "Аркадий", "Глеб", "Егор", "Захар", "Кирилл", "Матвей", "Олег", "Роман",
+    "Тимур", "Денис", "Илья", "Артём", "Марк", "Богдан", "Степан", "Юрий",
 )
+FEMALE_NAMES = (
+    "Вера", "Дарина", "Жанна", "Инга", "Лада", "Нина", "Полина", "Софья",
+    "Алина", "Марина", "Ольга", "Ксения", "Таисия", "Юлия", "Эмма", "Яна",
+)
+SEXES = {"m": "Мужчина", "f": "Женщина"}
 CHAT_LIMIT = 80
 MESSAGE_LIMIT = 300
 USEFUL_NEEDED = 5
@@ -66,8 +72,8 @@ def fail(code, message, status=400):
 # Карты
 # ------------------------------------------------------------
 
-def _bio(rng):
-    sex = rng.choice(("Мужчина", "Женщина"))
+def _bio(rng, sex=None):
+    sex = sex or rng.choice(("Мужчина", "Женщина"))
     age = rng.randint(18, 75)
     childfree = rng.random() < 0.1
     title = f"{sex}, {age} {_years(age)}" + (", чайлдфри" if childfree else "")
@@ -115,7 +121,7 @@ def _draw(game, category, rng):
 # Ход партии
 # ------------------------------------------------------------
 
-def new_game(host, name, scenario="", mode="basic", size=8, view="3d", solo=False):
+def new_game(host, name, scenario="", mode="basic", size=8, view="3d", solo=False, hero=None):
     """Комната до начала партии."""
 
     if mode not in MODES:
@@ -127,7 +133,7 @@ def new_game(host, name, scenario="", mode="basic", size=8, view="3d", solo=Fals
 
     return {
         "phase": "lobby", "host": host, "mode": mode, "scenario": scenario,
-        "size": clamp_size(size), "players": [_seat(host, name)],
+        "size": clamp_size(size), "players": [_seat(host, name, hero)],
         "view": view, "solo": bool(solo), "rules": RULES_VERSION,
         "chat": [], "log": [],
     }
@@ -140,11 +146,18 @@ def clamp_size(size):
     return max(MIN_PLAYERS, min(MAX_PLAYERS, size))
 
 
-def _seat(uid, name):
-    return {"uid": uid, "name": (name or "Игрок").strip()[:30] or "Игрок", "bot": uid is None}
+def _seat(uid, name, hero=None):
+    """hero — кем человек хочет играть: имя персонажа и пол (m или f)."""
+
+    hero = hero or {}
+    custom = " ".join(hero["name"].split())[:20] if isinstance(hero.get("name"), str) else ""
+    pref = hero.get("sex") if hero.get("sex") in SEXES else ""
+
+    return {"uid": uid, "name": custom or (name or "Игрок").strip()[:30] or "Игрок",
+            "bot": uid is None, "pref": pref}
 
 
-def join(game, uid, name):
+def join(game, uid, name, hero=None):
     if seat_of(game, uid) is not None:
         return
     if game["phase"] != "lobby":
@@ -152,7 +165,7 @@ def join(game, uid, name):
     if len(game["players"]) >= MAX_PLAYERS:
         fail("ROOM_FULL", "За столом уже нет мест.", 409)
 
-    game["players"].append(_seat(uid, name))
+    game["players"].append(_seat(uid, name, hero))
     game["size"] = max(game["size"], len(game["players"]))
 
 
@@ -169,6 +182,7 @@ def leave(game, uid, rng):
     else:
         player = game["players"][seat]
         player.update(uid=None, bot=True, ready=False)
+        bunker_social.drop_offers(game, seat)
         player["name"] = f"{player['name']} (бот)"[:36]
 
     humans = [p["uid"] for p in game["players"] if p["uid"] is not None]
@@ -208,11 +222,21 @@ def start(game, rng):
     if game["phase"] != "lobby":
         fail("GAME_STARTED", "Партия уже началась.", 409)
 
-    free = [n for n in BOT_NAMES if n not in {p["name"] for p in game["players"]}]
-    rng.shuffle(free)
+    taken = {p["name"] for p in game["players"]}
+    free = {sex: [n for n in names if n not in taken]
+            for sex, names in (("m", MALE_NAMES), ("f", FEMALE_NAMES))}
+
+    for names in free.values():
+        rng.shuffle(names)
+
+    # Боты: мужчин и женщин поровну.
+    first = rng.choice(("m", "f"))
 
     while len(game["players"]) < game["size"]:
-        game["players"].append(_seat(None, free.pop() if free else f"Бот {len(game['players'])}"))
+        sex = first if len(game["players"]) % 2 else ("f" if first == "m" else "m")
+        name = free[sex].pop() if free[sex] else f"Бот {len(game['players'])}"
+        game["players"].append(_seat(None, name, {"sex": sex}))
+        game["players"][-1]["name"] = name
 
     count = len(game["players"])
     decks = _decks(rng)
@@ -221,7 +245,7 @@ def start(game, rng):
 
     for index, player in enumerate(game["players"]):
         cards = {code: _card(decks[code][index]) for code in DECKS if code != "health"}
-        cards.update(bio=_bio(rng), health=_health(*decks["health"][index]))
+        cards.update(bio=_bio(rng, SEXES.get(player.get("pref"))), health=_health(*decks["health"][index]))
         player.update(
             cards=cards,
             open=[], out=False, ready=False, used=False,
@@ -243,6 +267,7 @@ def start(game, rng):
         },
         votes={}, candidates=None, left=0, turn=None, result=None, chat=[], log=[],
         world=bunker_world.create(game["view"], count, rng),
+        social=bunker_social.create(),
     )
     note(game, f"Партия началась: {count} за столом, мест в бункере {game['seats']}.")
     _new_round(game, rng)
@@ -261,6 +286,7 @@ def _new_round(game, rng):
     note(game, f"Этап {game['round']}. В бункере: {game['bunker'][index]['title']}. "
                f"Угроза: {game['threats'][index]['title']}.")
     bunker_world.next_stage(game, rng, note)
+    bunker_social.next_stage(game, rng, note)
 
 
 def _next_turn(game):
@@ -640,7 +666,10 @@ def _cards_of(game, seats):
 
 
 def _pair(game, seats):
-    """Есть ли мужчина и женщина, способные продолжить род."""
+    """Есть ли будущий ребёнок или мужчина и женщина, способные продолжить род."""
+
+    if any(bunker_social.pregnant(game, i) for i in seats):
+        return True
 
     fit = {
         game["players"][i]["cards"]["bio"]["sex"] for i in seats
@@ -673,6 +702,20 @@ def _face(game, seats, extra, threat, rng, lines):
     lines.append(f"🕯 {threat['title']}: гибнет {game['players'][lot]['name']}.")
 
     return [i for i in seats if i != lot]
+
+
+def _chances(game, inside, outside, needs, won):
+    """Оценка шансов для экрана финала, в процентах."""
+
+    world = game["world"]
+    working = len(world["systems"]) - len(bunker_world.broken(world))
+    useful = len(_useful(_cards_of(game, inside) + game["bunker"], needs)) if inside else 0
+    value = 10 + min(useful, 8) * 6 + working * 3 + world["morale"] // 10
+    value += 10 if world["supplies"]["food"] and world["supplies"]["water"] else 0
+    value = max(55, min(96, value)) if won else max(3, min(38, value))
+    lone = len(_useful(_cards_of(game, outside), needs)) if outside else 0
+
+    return {"in": value if inside else 0, "out": min(45, 3 + min(lone, 6) * 5) if outside else 0}
 
 
 def _finish(game, rng):
@@ -713,6 +756,11 @@ def _finish(game, rng):
         won = False
         lines.append("Выжившие не смогут продолжить род: человечество угаснет.")
 
+    for i in inside:
+        if bunker_social.pregnant(game, i):
+            lines.append(f"👶 {game['players'][i]['name']} ждёт ребёнка: у бункера есть будущее.")
+
+    chances = _chances(game, inside, [i for i in range(len(game["players"])) if i not in inside], needs, won)
     winners = inside if won else []
     names = ", ".join(game["players"][i]["name"] for i in inside) or "никто"
     lines.append(f"В бункере: {names}.")
@@ -732,7 +780,10 @@ def _finish(game, rng):
         ))
 
     game.update(phase="done", turn=None, votes={}, candidates=None,
-                result={"won": won, "winners": winners, "lines": lines})
+                result={"won": won, "winners": winners, "lines": lines, "chances": chances,
+                        "inside": inside,
+                        "story": [{"find": card["title"], "threat": threat["title"]}
+                                  for card, threat in zip(game["bunker"], game["threats"])]})
     note(game, "Партия окончена.")
 
 
@@ -775,7 +826,12 @@ def view(game, uid):
     voting = game["phase"] in ("vote", "revote")
     me = game["players"][seat]
     special = data.SPECIALS[me["special"]]
+    social = game["social"]
+    mate = bunker_social.partner(game, seat)
     result.update({
+        "offers": [{"from": o["from"], "kind": o["kind"]} for o in social["offers"] if o["to"] == seat],
+        "partner": mate,
+        "scenario_key": game["scenario"],
         "round": game["round"], "rounds": ROUNDS, "seats": game["seats"],
         "left": max(0, game["left"]), "turn": game["turn"], "place": game["place"],
         "bunker": [c["title"] for c in game["bunker"][:game["round"]]],
@@ -783,6 +839,10 @@ def view(game, uid):
         "players": [{
             "name": p["name"], "bot": p["bot"], "out": p["out"], "ready": p["ready"],
             "immune": p["immune"], "voted": str(i) in game["votes"],
+            # Пол и пара видны всем: это не тайна карт.
+            "sex": p["cards"]["bio"]["sex"], "partner": bunker_social.partner(game, i),
+            "pregnant": bunker_social.pregnant(game, i),
+            "affinity": bunker_social.affinity(game, seat, i) if i != seat else 0,
             "cards": [{
                 "code": code, "label": label,
                 "title": p["cards"][code]["title"] if code in p["open"] else None,
@@ -961,12 +1021,12 @@ def _quit(conn, user_id, rng):
     bunker_live.publish(code, version + 1, game)
 
 
-def create(user_id, scenario, mode, size, solo, view="3d", rng=None):
+def create(user_id, scenario, mode, size, solo, view="3d", rng=None, hero=None):
     ensure_schema()
     rng = rng or random.SystemRandom()
 
     with db() as conn:
-        game = new_game(user_id, _user_name(conn, user_id), scenario, mode, size, view, solo)
+        game = new_game(user_id, _user_name(conn, user_id), scenario, mode, size, view, solo, hero)
 
         if solo:
             start(game, rng)
@@ -988,7 +1048,7 @@ def create(user_id, scenario, mode, size, solo, view="3d", rng=None):
         return _show(game, code, user_id, 1)
 
 
-def enter(user_id, code, rng=None):
+def enter(user_id, code, rng=None, hero=None):
     ensure_schema()
     rng = rng or random.SystemRandom()
 
@@ -999,7 +1059,7 @@ def enter(user_id, code, rng=None):
             fail("ROOM_NOT_FOUND", "Приглашение недействительно.", 404)
 
         if seat_of(game, user_id) is None:
-            join(game, user_id, _user_name(conn, user_id))
+            join(game, user_id, _user_name(conn, user_id), hero)
             _quit(conn, user_id, rng)
             conn.execute(
                 "INSERT INTO rpg_bunker_members (user_id, code) VALUES (%s, %s)",
@@ -1021,8 +1081,10 @@ def quit_game(user_id, rng=None):
 def _reset(game):
     """Назад в комнату ожидания с теми же людьми."""
 
-    game["players"] = [_seat(p["uid"], p["name"]) for p in game["players"] if p["uid"] is not None]
+    game["players"] = [_seat(p["uid"], p["name"], {"sex": p.get("pref")})
+                       for p in game["players"] if p["uid"] is not None]
     game.pop("world", None)
+    game.pop("social", None)
     game.update(phase="lobby", scenario="", chat=[], log=[])
 
 
@@ -1082,6 +1144,8 @@ def apply(game, user_id, action, value, rng):
 
     if action == "use":
         return bunker_world.use(game, seat, value, rng, note)
+    if action == "social":
+        return bunker_social.act(game, seat, value, rng, note)
 
     if action == "reveal":
         reveal(game, seat, value, rng)

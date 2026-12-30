@@ -42,6 +42,10 @@ def answer(game):
     return api_response({"game": game, "catalog": bunker.catalog()})
 
 
+def hero_of(data):
+    return {"sex": data.get("sex"), "name": data.get("hero")}
+
+
 @bunker_api.get("")
 @protected()
 def current_route():
@@ -52,13 +56,15 @@ def current_route():
 @protected()
 def create_route():
     user_id = request_user()
-    data = body("scenario", "mode", "size", "solo", "view")
+    data = body("scenario", "mode", "size", "solo", "view", "sex", "hero",
+                required=("scenario", "mode", "size", "solo", "view"))
 
     if not all(isinstance(data[key], str) for key in ("scenario", "mode", "view")):
         raise APIError("INVALID_FIELD", "Неверные настройки стола.", 400)
 
     return answer(bunker.create(
-        user_id, data["scenario"], data["mode"], data["size"], data["solo"] is True, data["view"]
+        user_id, data["scenario"], data["mode"], data["size"], data["solo"] is True, data["view"],
+        hero=hero_of(data)
     ))
 
 
@@ -66,12 +72,13 @@ def create_route():
 @protected()
 def join_route():
     user_id = request_user()
-    code = bunker.parse_code(f"bunker_{body('code')['code']}")
+    data = body("code", "sex", "hero", required=("code",))
+    code = bunker.parse_code(f"bunker_{data['code']}")
 
     if not code:
         raise APIError("INVALID_CODE", "Некорректный код стола.", 400)
 
-    return answer(bunker.enter(user_id, code))
+    return answer(bunker.enter(user_id, code, hero=hero_of(data)))
 
 
 @bunker_api.post("/act")

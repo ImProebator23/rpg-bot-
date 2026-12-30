@@ -7,6 +7,7 @@
 
 import { api } from "./api.js";
 import { showToast } from "./app.js";
+import { cover } from "./bunker-art.js";
 import { createVoice } from "./bunker-voice.js";
 import { createWorld } from "./bunker-world.js";
 import { el } from "./ui.js";
@@ -42,6 +43,21 @@ let panel = false;         // открыт ли стол с картами по�
 let chatOpen = false;
 let unread = 0;
 let heard = 0;
+let retro = readStyle();   // пиксельная графика или чёткая
+
+function readStyle() {
+    try {
+        return localStorage.getItem("path_bunker_style") !== "clean";
+    } catch {
+        return true;
+    }
+}
+
+function saveStyle() {
+    try {
+        localStorage.setItem("path_bunker_style", retro ? "retro" : "clean");
+    } catch { /* Настройка не сохранится — не страшно. */ }
+}
 
 function button(text, handler, on = false) {
     const node = el("button", `button button-secondary${on ? " is-on" : ""}`, text);
@@ -181,6 +197,8 @@ const RULES = [
     "Наружу выходят в костюме из шкафа шлюза, когда работают генератор и гермодверь. Там припасы и запчасти.",
     "После обсуждения голосование. Изгнанный открывает все карты, но продолжает спорить и голосовать.",
     "При равенстве голосов кандидаты оправдываются и идёт переголосование, затем жребий.",
+    "Персонажи взрослые. С ними можно говорить, дарить еду, быть вместе; живой игрок отвечает на предложение сам.",
+    "Если у пары мужчины и женщины будет ребёнок, у бункера есть будущее.",
     "Базовый режим: кто в бункере — победил; от 8 игроков нужна пара, способная продолжить род.",
     "История выживания: в финале бункер встречает угрозу и саму катастрофу — нужны хотя бы пять полезных карт.",
     "В финале группа проиграет, если кончились еда или вода, пал дух или работает меньше пяти систем."
@@ -193,13 +211,21 @@ function setupScreen() {
     const size = select(Array.from({ length: catalog.max - catalog.min + 1 }, (_, i) =>
         [String(catalog.min + i), String(catalog.min + i)]), "8");
     const look = select(catalog.views.map((item) => [item.key, item.title]), "3d");
-    const story = line("");
+    const sex = select([["", "Случайно"], ["m", "Мужчина"], ["f", "Женщина"]], "");
+    const hero = el("input", "coop-input");
+    hero.placeholder = "Имя из аккаунта";
+    hero.maxLength = 20;
+    const story = line("Впереди катастрофа. В бункере хватит мест только половине из вас.");
+    const picture = box("bunker-hero", cover("nuclear", true), el("strong", "", "БУНКЕР"));
     scenario.addEventListener("change", () => {
-        story.textContent = catalog.scenarios.find((item) => item.key === scenario.value)?.story || "";
+        const chosen = catalog.scenarios.find((item) => item.key === scenario.value);
+        story.textContent = chosen?.story || "Впереди катастрофа. В бункере хватит мест только половине из вас.";
+        picture.firstChild.replaceWith(cover(chosen?.key || "nuclear", true));
     });
 
+    const person = () => ({ sex: sex.value, hero: hero.value.trim() });
     const create = (solo) => call(() => api.post("/api/bunker/create", {
-        scenario: scenario.value, mode: mode.value, size: Number(size.value), solo, view: look.value
+        scenario: scenario.value, mode: mode.value, size: Number(size.value), solo, view: look.value, ...person()
     }));
 
     const code = el("input", "coop-input");
@@ -210,8 +236,11 @@ function setupScreen() {
     rules.append(el("summary", "", "Правила"), ...RULES.map(line));
 
     return [
+        picture, story,
         heading("Новая партия"),
-        labelled("Сюжет", scenario), story,
+        labelled("Сюжет", scenario),
+        labelled("Твой пол", sex),
+        labelled("Имя персонажа", hero),
         labelled("Режим", mode),
         labelled("Вид бункера", look),
         labelled("Игроков за столом", size),
@@ -220,7 +249,8 @@ function setupScreen() {
             button("👥 Стол для друзей", () => create(false))),
         heading("Присоединиться к друзьям"),
         code,
-        button("Войти по коду", () => call(() => api.post("/api/bunker/join", { code: code.value.trim().toUpperCase() }))),
+        button("Войти по коду", () => call(() => api.post("/api/bunker/join",
+            { code: code.value.trim().toUpperCase(), ...person() }))),
         rules
     ];
 }
@@ -266,10 +296,48 @@ function lobbyScreen() {
 // Партия
 // ------------------------------------------------------------
 
+const relate = (kind, target) => act("social", { kind, target });
+
+function offers() {
+    return game.offers.map((offer) => box("city-place",
+        named(el("strong", "", `💌 ${game.players[offer.from].name} ${offer.kind === "couple"
+            ? "предлагает быть вместе" : "зовёт провести ночь вместе"}.`)),
+        box("front-tabs", button("Согласиться", () => relate("accept", offer.from)),
+            button("Отказаться", () => relate("decline", offer.from)))));
+}
+
+const sign = (player) => (player.sex === "Женщина" ? "♀" : "♂");
+
+/** Знакомства и пары: все персонажи взрослые, без согласия ничего не происходит. */
+function relations() {
+    const mate = game.partner;
+    const rows = game.players.map((player, i) => [player, i])
+        .filter(([player, i]) => i !== game.you && player.out === game.players[game.you].out)
+        .map(([player, i]) => {
+            const together = mate === i;
+            const status = together ? "💞 вы вместе"
+                : player.partner !== null ? `в паре: ${game.players[player.partner].name}` : `симпатия ${player.affinity}`;
+
+            return box("bunker-person",
+                named(el("strong", "", `${sign(player)} ${player.name}${player.pregnant ? " 🤰" : ""} — ${status}`)),
+                box("front-tabs",
+                    button("Поговорить", () => relate("talk", i)),
+                    button("Подарить еду", () => relate("gift", i)),
+                    together ? button("Ночь вместе", () => relate("night", i)) : null,
+                    together ? button("Расстаться", () => relate("breakup", i)) : null,
+                    !together && mate === null && player.partner === null
+                        ? button("Быть вместе", () => relate("couple", i)) : null));
+        });
+    const node = el("details", "bunker-rules bunker-relations");
+    node.append(el("summary", "", "💞 Отношения"), ...rows);
+
+    return node;
+}
+
 function actions() {
     const me = game.players[game.you];
     const names = (i) => game.players[i].name;
-    const nodes = [];
+    const nodes = [...offers()];
 
     if (game.phase === "reveal") {
         if (game.turn === game.you) {
@@ -328,15 +396,59 @@ function playerCard(player, index) {
         player.immune ? "🛡" : "", game.turn === index ? "⏳" : "",
         player.voted && game.phase.endsWith("vote") ? "✔" : ""].filter(Boolean).join(" ");
     const node = box(`bunker-player${player.out ? " is-out" : ""}${index === game.you ? " is-you" : ""}`,
-        named(el("strong", "", `${player.name}${index === game.you ? " (ты)" : ""} ${marks}`)),
+        named(el("strong", "", `${sign(player)} ${player.name}${index === game.you ? " (ты)" : ""} ${marks}`)),
+        player.partner !== null ? named(el("span", "is-open", `💞 ${game.players[player.partner].name}`)) : null,
+        player.pregnant ? el("span", "is-open", "🤰 Ждёт ребёнка") : null,
         ...player.cards.map((card) => named(el("span", card.title ? "is-open" : "",
             `${card.label}: ${card.title ?? "закрыто"}`))));
     return node;
 }
 
+const ICONS = {
+    job: "🧰", bio: "⚥", health: "❤️", hobby: "🎣", bag: "🎒", fact: "📌",
+    skill: "🛠", trait: "🎭", phobia: "🕷", secret: "🤫"
+};
+
+/** Финал: картина катастрофы, этапы, шансы и карты всех. */
+function finale() {
+    const { result } = game;
+    const person = (i) => {
+        const player = game.players[i];
+
+        return box("bunker-survivor",
+            named(el("strong", "", `${sign(player)} ${player.name}`)),
+            box("bunker-tiles", ...player.cards.map((card) => {
+                const tile = box("bunker-tile",
+                    el("b", "", card.code === "bio" ? sign(player) : ICONS[card.code]),
+                    named(el("small", "", card.title)));
+                tile.title = `${card.label}: ${card.title}`;
+                return tile;
+            })));
+    };
+    const side = (name, chance, people, good) => box(`bunker-side ${good ? "is-in" : "is-out"}`,
+        el("span", "", name), el("strong", "bunker-percent", `${chance}%`),
+        el("small", "", "вероятность выживания"), ...people.map(person));
+    const all = game.players.map((_, i) => i);
+
+    return [
+        box("bunker-hero", cover(game.scenario_key, true), el("strong", "", game.scenario.title)),
+        box("city-place",
+            el("strong", "", result.won ? "🏆 Бункер выжил." : "💀 Бункер не выжил."),
+            ...result.lines.map((text) => named(line(text))),
+            game.host ? button("🔁 Сыграть ещё", () => act("again")) : null),
+        heading("Бункер: находки и угрозы"),
+        box("bunker-rounds", ...result.story.map((item, i) => box("bunker-round",
+            el("span", "", `Этап ${i + 1}`), named(el("span", "is-find", item.find)),
+            named(el("span", "is-threat", item.threat))))),
+        box("bunker-sides",
+            side("В бункере", result.chances.in, result.inside, true),
+            side("Снаружи", result.chances.out, all.filter((i) => !result.inside.includes(i)), false))
+    ];
+}
+
 function playScreen() {
     const done = game.phase === "done";
-    const nodes = [
+    const nodes = done ? finale() : [
         box("bunker-story",
             el("strong", "", game.scenario.title),
             line(game.scenario.story),
@@ -346,14 +458,7 @@ function playScreen() {
             line(`⚠ Угрозы: ${game.threats.join("; ") || "нет"}.`))
     ];
 
-    if (done) {
-        nodes.push(box("city-place",
-            el("strong", "", game.result.won ? "🏆 Бункер выжил." : "💀 Бункер не выжил."),
-            ...game.result.lines.map((text) => named(line(text))),
-            game.host ? button("🔁 Сыграть ещё", () => act("again")) : null));
-    } else {
-        nodes.push(box("bunker-actions", ...actions()));
-    }
+    if (!done) nodes.push(box("bunker-actions", ...actions()), relations());
 
     nodes.push(
         box("bunker-mine",
@@ -363,7 +468,7 @@ function playScreen() {
         heading("За столом"),
         box("bunker-players", ...game.players.map(playerCard)));
 
-    const log = el("details", "bunker-rules");
+    const log = el("details", "bunker-rules bunker-log");
     log.append(el("summary", "", "Ход партии"), ...[...game.log].reverse().map((text) => named(line(text))));
     nodes.push(log);
 
@@ -377,6 +482,7 @@ function playScreen() {
 /** Что от игрока ждут прямо сейчас. */
 function call2action() {
     if (game.phase === "done") return "🏁 Итоги партии";
+    if (game.offers.length) return "💌 Тебе предложение";
     if (game.phase === "reveal" && game.turn === game.you) return "🎴 Твой ход: открой карту";
     if (game.phase === "discuss" && !game.players[game.you].ready) return "🗳 Обсуждение: готов дальше?";
     if (game.targets.length && (game.my_vote === null || game.my_vote === undefined)) return "🗳 Голосуй: кого изгнать";
@@ -429,6 +535,14 @@ function renderTools(playing) {
         }, chatOpen), button(voice.on ? "🎤 Вкл" : "🎤 Голос", toggleVoice, voice.on));
     }
 
+    if (playing) {
+        nodes.push(button(retro ? "👾 Пиксели" : "✨ Чётко", () => {
+            retro = !retro;
+            saveStyle();
+            render(true);
+        }));
+    }
+
     if (document.fullscreenEnabled) {
         nodes.push(button("⛶", () => (document.fullscreenElement
             ? document.exitFullscreen() : dialog.requestFullscreen()).catch(() => {})));
@@ -456,7 +570,7 @@ function syncWorld(playing) {
         dropWorld();
         worldKey = key;
         world = createWorld(stage, {
-            map, view: game.view,
+            map, view: game.view, retro: () => retro,
             onUse: (id, x, y) => act("use", { id, x, y })
         });
         if (game.view === "3d" && world.flat !== "3d") {

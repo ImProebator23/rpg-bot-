@@ -127,6 +127,42 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
         }
     }
 
+    // Звёздное небо вокруг шара: одно и то же при каждом запуске.
+    const stars = Array.from({ length: 160 }, (_, i) =>
+        [(i * 0.618034) % 1, (i * 0.754878) % 1, i % 11 ? 1 : 2, 0.25 + (i % 5) * 0.14]);
+
+    function drawStars() {
+        for (const [x, y, size, alpha] of stars) {
+            context.fillStyle = `rgba(215, 230, 255, ${alpha})`;
+            context.fillRect(x * width, y * height, size, size);
+        }
+    }
+
+    // Сетка параллелей и меридианов.
+    function drawGrid() {
+        context.strokeStyle = "rgba(150, 200, 255, .12)";
+        context.lineWidth = 0.6;
+        context.beginPath();
+        const line = (points) => {
+            let open = false;
+            for (const [lon, lat] of points) {
+                const [x, y, front] = project(lon, lat);
+                if (!front) open = false;
+                else if (open) context.lineTo(x, y);
+                else {
+                    context.moveTo(x, y);
+                    open = true;
+                }
+            }
+        };
+
+        for (let lon = -180; lon < 180; lon += 30) line(Array.from({ length: 35 }, (_, i) => [lon, i * 5 - 85]));
+        if (depthOn()) {
+            for (let lat = -60; lat <= 60; lat += 30) line(Array.from({ length: 73 }, (_, i) => [i * 5 - 180, lat]));
+        }
+        context.stroke();
+    }
+
     function color(country, index) {
         const custom = colorOf?.(country, layer);
         if (custom) return custom;
@@ -182,13 +218,15 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
         const r = radius();
 
         if (ball) {
+            drawStars();
             const halo = context.createRadialGradient(width / 2, height / 2, r * 0.96,
-                width / 2, height / 2, r * 1.14);
-            halo.addColorStop(0, "rgba(110, 170, 255, .45)");
-            halo.addColorStop(1, "rgba(110, 170, 255, 0)");
+                width / 2, height / 2, r * 1.2);
+            halo.addColorStop(0, "rgba(150, 205, 255, .7)");
+            halo.addColorStop(0.25, "rgba(90, 150, 255, .3)");
+            halo.addColorStop(1, "rgba(70, 120, 255, 0)");
             context.fillStyle = halo;
             context.beginPath();
-            context.arc(width / 2, height / 2, r * 1.14, 0, Math.PI * 2);
+            context.arc(width / 2, height / 2, r * 1.2, 0, Math.PI * 2);
             context.fill();
             context.save();
             context.beginPath();
@@ -196,8 +234,15 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
             context.clip();
         }
 
-        context.fillStyle = "#10243d";
+        // Океан глубже к краям.
+        const sea = context.createRadialGradient(width * 0.4, height * 0.38, 0,
+            width / 2, height / 2, ball ? r : Math.max(width, height) * 0.75);
+        sea.addColorStop(0, "#1d5686");
+        sea.addColorStop(0.6, "#123a62");
+        sea.addColorStop(1, "#081d36");
+        context.fillStyle = sea;
         context.fillRect(0, 0, width, height);
+        drawGrid();
         context.lineWidth = 0.7;
 
         world.countries.forEach((country, index) => {
@@ -262,7 +307,7 @@ export function createGlobe(canvas, world, { onPick = null, spin = false } = {})
         if (ball) {
             const shade = context.createRadialGradient(width / 2 - r * 0.45, height / 2 - r * 0.45,
                 r * 0.15, width / 2, height / 2, r);
-            shade.addColorStop(0, "rgba(255, 255, 255, .14)");
+            shade.addColorStop(0, "rgba(255, 250, 225, .24)");
             shade.addColorStop(0.6, "rgba(0, 0, 0, 0)");
             shade.addColorStop(1, "rgba(0, 0, 10, .62)");
             context.fillStyle = shade;

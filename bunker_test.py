@@ -7,6 +7,7 @@ import security
 import bunker
 import bunker_data
 import bunker_live
+import bunker_social
 import bunker_world
 from stories import StoryError
 
@@ -325,6 +326,87 @@ class BalanceTests(unittest.TestCase):
 
         self.assertIn(True, results)
         self.assertIn(False, results)
+
+
+class SocialTests(unittest.TestCase):
+    def game(self, humans=2):
+        return table(size=8, humans=humans, seed=3)[0]
+
+    def act(self, game, uid, kind, target, seed=1):
+        return bunker.apply(game, uid, "social", {"kind": kind, "target": target}, random.Random(seed))
+
+    def test_names_match_sex_and_all_are_adults(self):
+        game = self.game(1)
+        for player in game["players"][1:]:
+            male = player["cards"]["bio"]["sex"] == "Мужчина"
+            self.assertIn(player["name"], bunker.MALE_NAMES if male else bunker.FEMALE_NAMES)
+        self.assertTrue(all(p["cards"]["bio"]["age"] >= bunker_social.ADULT for p in game["players"]))
+
+    def test_player_chooses_name_and_sex(self):
+        game = bunker.new_game(1, "Аккаунт", size=6, hero={"name": "  Анна  ", "sex": "f"})
+        bunker.start(game, random.Random(1))
+        self.assertEqual(game["players"][0]["name"], "Анна")
+        self.assertEqual(game["players"][0]["cards"]["bio"]["sex"], "Женщина")
+
+    def test_human_needs_consent(self):
+        game = self.game()
+        self.act(game, 1, "couple", 1)
+        self.assertIsNone(bunker_social.partner(game, 0))
+        self.assertEqual(bunker.view(game, 2)["offers"], [{"from": 0, "kind": "couple"}])
+        self.act(game, 2, "accept", 0)
+        self.assertEqual(bunker_social.partner(game, 0), 1)
+        game["social"]["marks"].clear()
+        before = game["world"]["morale"]
+        self.act(game, 1, "night", 1)
+        self.assertEqual(game["world"]["morale"], before)
+        self.act(game, 2, "accept", 0)
+        self.assertGreater(game["world"]["morale"], before)
+        self.act(game, 2, "breakup", 0)
+        self.assertIsNone(bunker_social.partner(game, 0))
+
+    def test_bot_agrees_only_after_getting_close(self):
+        game = self.game(1)
+        self.assertIn("мало знакомы", self.act(game, 1, "couple", 2))
+        for stage in range(3):
+            game["round"] += 1
+            self.act(game, 1, "talk", 2)
+        with self.assertRaises(StoryError):
+            self.act(game, 1, "talk", 2)
+        self.act(game, 1, "couple", 2)
+        self.assertEqual(bunker_social.partner(game, 0), 2)
+        with self.assertRaises(StoryError):
+            self.act(game, 1, "couple", 3)
+
+    def test_children_only_for_man_and_woman(self):
+        game = self.game(1)
+        for seat, sex in ((0, "Мужчина"), (1, "Женщина")):
+            cards = game["players"][seat]["cards"]
+            cards["bio"].update(sex=sex, age=30, childfree=False)
+            cards["health"]["title"] = "Здоров"
+        game["social"]["couples"].append([0, 1])
+        for stage in range(30):
+            game["round"] += 1
+            self.act(game, 1, "night", 1, seed=stage)
+        self.assertEqual(game["social"]["pregnant"], [1])
+        self.assertTrue(bunker._pair(game, [1]))
+
+    def test_minor_is_refused(self):
+        game = self.game(1)
+        game["players"][1]["cards"]["bio"]["age"] = 17
+        for kind in ("talk", "gift", "couple", "night"):
+            with self.assertRaises(StoryError):
+                self.act(game, 1, kind, 1)
+
+    def test_finale_has_chances_and_story(self):
+        game = self.game(1)
+        for _ in range(400):
+            if game["phase"] == "done":
+                break
+            bunker.force(game, random.Random(5))
+        result = bunker.view(game, 1)["result"]
+        self.assertEqual(len(result["story"]), bunker.ROUNDS)
+        self.assertTrue(0 <= result["chances"]["out"] <= 45)
+        self.assertTrue(3 <= result["chances"]["in"] <= 96)
 
 
 class LimitTests(unittest.TestCase):

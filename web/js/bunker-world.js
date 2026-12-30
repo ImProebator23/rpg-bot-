@@ -5,7 +5,7 @@
  * 3D — от первого лица, 2D — сверху, 1D — сбоку (только влево и вправо).
  */
 
-import { buildPerson, buildStatic, buildThing, createScene, hex, Mesh, project, viewMatrix } from "./bunker3d.js";
+import { buildPerson, buildStatic, buildThing, createScene, LAMPS, Mesh, project, viewMatrix } from "./bunker3d.js";
 import { el } from "./ui.js";
 
 const SPEED = 4;
@@ -24,8 +24,29 @@ const VERBS = {
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
+/** Плитка случайных тёмных и светлых точек, всегда одна и та же. */
+function noiseTile() {
+    const tile = document.createElement("canvas");
+    tile.width = 96;
+    tile.height = 96;
+    const pen = tile.getContext("2d");
+
+    let seed = 12345;
+    const next = () => {
+        seed = (seed * 48271) % 2147483647;
+        return seed % 96;
+    };
+
+    for (let i = 0; i < 1100; i += 1) {
+        pen.fillStyle = i % 3 ? "rgba(0,0,0,.5)" : "rgba(255,240,200,.22)";
+        pen.fillRect(next(), next(), 3, 3);
+    }
+
+    return tile;
+}
+
 /** onUse(id, x, y) — действие с предметом уходит на сервер. */
-export function createWorld(container, { map, view, onUse }) {
+export function createWorld(container, { map, view, onUse, retro = () => true }) {
     const canvas = el("canvas", "bunker-canvas");
     const overlay = el("canvas", "bunker-overlay");
     const prompt = el("button", "bunker-act");
@@ -41,9 +62,16 @@ export function createWorld(container, { map, view, onUse }) {
     container.replaceChildren(canvas, overlay, stick, jumpButton, prompt);
 
     const scene = view === "3d" ? createScene(canvas) : null;
+    // Плоские виды рисуются в маленький холст и растягиваются — это и есть пиксели.
+    const art = scene ? null : canvas.getContext("2d");
+    const noise = scene ? null : noiseTile();
+    const lamps = [
+        ...map.rooms.map((room) => [room.x + room.w / 2, 2.55, room.h / 2]),
+        ...map.rooms.map((room) => [room.x + room.w / 2, 2.55, (map.corridor[0] + map.corridor[1]) / 2])
+    ];
     const flat = view === "3d" && !scene ? "2d" : view;
     const still = scene ? buildStatic(map) : null;
-    canvas.hidden = !scene;
+    canvas.hidden = !scene && !art;
     jumpButton.hidden = flat === "2d";
 
     const me = { x: 3, y: 7.5, yaw: -Math.PI / 2, pitch: 0, walk: 0, lift: 0, fall: 0 };
@@ -323,16 +351,23 @@ export function createWorld(container, { map, view, onUse }) {
         for (const other of others.values()) {
             if (other.zone !== me.zone) continue;
             buildPerson(moving, other.x, other.y, other.yaw, COLORS[other.seat % 16],
-                { gear: other.gear, out: other.out, walk: other.walk });
+                { gear: other.gear, out: other.out, walk: other.walk, ...looks(other.seat) });
         }
 
         const eye = [me.x, 1.6 + me.lift, me.y];
         matrix = viewMatrix(eye, me.yaw, me.pitch, canvas.clientWidth / Math.max(1, canvas.clientHeight));
         const outside = me.zone === "out";
+        // Лампы изредка мигают; без генератора горит тусклый красный свет.
+        const flicker = 0.96 + 0.04 * Math.sin(performance.now() / 70) * Math.sin(performance.now() / 530);
+        const near = outside || dark() ? [] : [...lamps].sort((a, b) =>
+            Math.hypot(a[0] - me.x, a[2] - me.y) - Math.hypot(b[0] - me.x, b[2] - me.y)).slice(0, LAMPS);
         scene.render(matrix, {
-            light: dark() ? 0.45 : 1,
-            fog: outside ? [0.55, 0.45, 0.38] : [0.05, 0.055, 0.07],
-            depth: outside ? 70 : dark() ? 14 : 34
+            light: outside ? 1 : dark() ? 0.6 : flicker,
+            ambient: outside ? 1 : dark() ? 0.5 : 0.34,
+            lamps: dark() ? [[me.x, 2.4, me.y]] : near,
+            fog: outside ? [0.5, 0.4, 0.33] : dark() ? [0.09, 0.015, 0.01] : [0.025, 0.028, 0.035],
+            depth: outside ? 60 : dark() ? 12 : 26,
+            retro: retro()
         }, [[me.zone, still[me.zone]], ["moving", moving]]);
 
         for (const thing of map.things) {
@@ -354,6 +389,12 @@ export function createWorld(container, { map, view, onUse }) {
     }
 
     function person2d(pen, other, x, y, color) {
+        if (other.female && !other.gear) {
+            pen.beginPath();
+            pen.arc(x - Math.cos(other.yaw) * scale * 0.2, y - Math.sin(other.yaw) * scale * 0.2, scale * 0.3, 0, 2 * Math.PI);
+            pen.fillStyle = "#4d2b14";
+            pen.fill();
+        }
         pen.beginPath();
         pen.arc(x, y, scale * 0.34, 0, 2 * Math.PI);
         pen.fillStyle = other.gear ? "#d8c122" : color;
@@ -367,19 +408,19 @@ export function createWorld(container, { map, view, onUse }) {
         pen.stroke();
     }
 
-    function draw2d(pen, width, height) {
+    function draw2d(art, pen, width, height) {
         scale = clamp(Math.min(width / 16, height / 13), 18, 58);
         const cx = me.x + pan[0];
         const cy = (me.zone === "out" ? me.y : clamp(me.y, 2, 7)) + pan[1];
         const sx = (x) => width / 2 + (x - cx) * scale;
         const sy = (y) => height / 2 + (y - cy) * scale;
         const rect = (x, y, w, h, color) => {
-            pen.fillStyle = color;
-            pen.fillRect(sx(x), sy(y), w * scale + 1, h * scale + 1);
+            art.fillStyle = color;
+            art.fillRect(sx(x), sy(y), w * scale + 1, h * scale + 1);
         };
 
-        pen.fillStyle = me.zone === "out" ? "#5b4d3a" : "#0d0f14";
-        pen.fillRect(0, 0, width, height);
+        art.fillStyle = me.zone === "out" ? "#5b4d3a" : "#0d0f14";
+        art.fillRect(0, 0, width, height);
 
         if (me.zone === "in") {
             for (const room of map.rooms) {
@@ -387,31 +428,61 @@ export function createWorld(container, { map, view, onUse }) {
                 text(pen, room.title, sx(room.x + 3), sy(3), clamp(scale * 0.34, 10, 16), "#e8e8f0");
             }
             rect(0, map.corridor[0], map.width, map.corridor[1] - map.corridor[0], "#383b45");
-            for (const [x, y, w, h] of map.walls) rect(x, y, w, h, "#a4a7b3");
+            grain(art, sx(0), sy(0), map.width * scale, map.corridor[1] * scale, 0.3);
+            art.fillStyle = "rgba(0,0,0,.28)";
+            for (let x = 0; x <= map.width; x += 1) art.fillRect(sx(x), sy(0), 1, map.corridor[1] * scale);
+            for (let y = 0; y <= map.corridor[1]; y += 1) art.fillRect(sx(0), sy(y), map.width * scale, 1);
+            for (const [x, y, w, h] of map.walls) {
+                rect(x, y + 0.18, w, h, "rgba(0,0,0,.45)");
+                rect(x, y, w, h, "#8b8a84");
+            }
         } else {
             for (let i = 0; i < 60; i += 1) rect((i * 29) % map.width, map.surface[0] + (i * 13) % 16, 0.5, 0.35, "#44392b");
-            pen.strokeStyle = "#c9a227";
-            pen.strokeRect(sx(0), sy(map.surface[0]), map.width * scale, 16 * scale);
+            art.strokeStyle = "#c9a227";
+            art.strokeRect(sx(0), sy(map.surface[0]), map.width * scale, 16 * scale);
+        }
+
+        if (me.zone === "out") grain(art, 0, 0, width, height, 0.4);
+
+        // Свет вокруг героя и лампы комнат, дальше темнота.
+        const shade = art.createRadialGradient(sx(me.x), sy(me.y), scale, sx(me.x), sy(me.y), scale * 10);
+        shade.addColorStop(0, "rgba(0,0,0,0)");
+        shade.addColorStop(1, dark() ? "rgba(30,0,0,.9)" : "rgba(0,0,0,.72)");
+        art.fillStyle = shade;
+        art.fillRect(0, 0, width, height);
+
+        if (me.zone === "in" && !dark()) {
+            art.globalCompositeOperation = "lighter";
+            for (const room of map.rooms) {
+                const x = sx(room.x + room.w / 2);
+                const y = sy(room.h / 2);
+                const glow = art.createRadialGradient(x, y, 0, x, y, scale * 3.2);
+                glow.addColorStop(0, "rgba(255,205,120,.13)");
+                glow.addColorStop(1, "rgba(255,205,120,0)");
+                art.fillStyle = glow;
+                art.fillRect(x - scale * 3.2, y - scale * 3.2, scale * 6.4, scale * 6.4);
+            }
+            art.globalCompositeOperation = "source-over";
         }
 
         for (const thing of map.things) {
             if (thing.zone !== me.zone) continue;
             if (broken(thing)) {
-                pen.beginPath();
-                pen.arc(sx(thing.x), sy(thing.y), scale * (0.65 + 0.1 * Math.sin(performance.now() / 200)), 0, 2 * Math.PI);
-                pen.fillStyle = "rgba(230,60,50,.65)";
-                pen.fill();
+                art.beginPath();
+                art.arc(sx(thing.x), sy(thing.y), scale * (0.65 + 0.1 * Math.sin(performance.now() / 200)), 0, 2 * Math.PI);
+                art.fillStyle = "rgba(230,60,50,.65)";
+                art.fill();
             }
             text(pen, thing.icon, sx(thing.x), sy(thing.y) + scale * 0.25, scale * 0.75);
         }
 
         for (const other of others.values()) {
             if (other.zone !== me.zone) continue;
-            person2d(pen, other, sx(other.x), sy(other.y), COLORS[other.seat % 16]);
+            person2d(art, { ...other, ...looks(other.seat) }, sx(other.x), sy(other.y), COLORS[other.seat % 16]);
             text(pen, `${other.voice ? "🎤 " : ""}${names[other.seat] || ""}`, sx(other.x), sy(other.y) - scale * 0.5, 12, "#ffe9a6");
         }
 
-        person2d(pen, { ...me, gear: state.world.gear }, sx(me.x), sy(me.y), COLORS[state.you % 16]);
+        person2d(art, { ...me, gear: state.world.gear, ...looks(state.you) }, sx(me.x), sy(me.y), COLORS[state.you % 16]);
         text(pen, "Ты", sx(me.x), sy(me.y) - scale * 0.5, 13, "#9effd0");
     }
 
@@ -430,7 +501,23 @@ export function createWorld(container, { map, view, onUse }) {
         pen.lineTo(x + swing, y);
         pen.stroke();
         pen.fillStyle = other.gear ? "#d8c122" : color;
-        pen.fillRect(x - unit * 0.24, y - unit * 1.45, unit * 0.48, unit * 0.72);
+        const half = other.female && !other.gear ? 0.19 : 0.26;
+        pen.fillRect(x - unit * half, y - unit * 1.45, unit * half * 2, unit * 0.72);
+        if (other.female && !other.gear) {
+            pen.beginPath();
+            pen.moveTo(x - unit * half, y - unit * 0.85);
+            pen.lineTo(x + unit * half, y - unit * 0.85);
+            pen.lineTo(x + unit * 0.34, y - unit * 0.55);
+            pen.lineTo(x - unit * 0.34, y - unit * 0.55);
+            pen.fill();
+            pen.fillStyle = "#4d2b14";
+            pen.fillRect(x - facing * unit * 0.28 - unit * 0.1, y - unit * 1.86, unit * 0.2, unit * 0.55);
+        }
+        if (other.pregnant && !other.gear) {
+            pen.beginPath();
+            pen.arc(x + facing * unit * half, y - unit * 1.02, unit * 0.16, 0, 2 * Math.PI);
+            pen.fill();
+        }
         pen.beginPath();
         pen.arc(x, y - unit * 1.68, unit * 0.22, 0, 2 * Math.PI);
         pen.fillStyle = other.gear ? "#333a33" : "#ebbd99";
@@ -439,33 +526,52 @@ export function createWorld(container, { map, view, onUse }) {
         pen.fillRect(x + facing * unit * 0.08 - 1.5, y - unit * 1.73, 3, 3);
     }
 
-    function draw1d(pen, width, height) {
+    function draw1d(art, pen, width, height) {
         scale = clamp(Math.min(width / 13, height / 6), 22, 80);
         const unit = scale;
         const floor = height * 0.68;
         const sx = (x) => width / 2 + (x - me.x - pan[0]) * scale;
 
         if (me.zone === "in") {
-            pen.fillStyle = "#101218";
-            pen.fillRect(0, 0, width, height);
+            art.fillStyle = "#101218";
+            art.fillRect(0, 0, width, height);
             for (const room of map.rooms) {
-                pen.fillStyle = room.color;
-                pen.fillRect(sx(room.x), floor - unit * 3.2, room.w * scale + 1, unit * 3.2);
-                pen.fillStyle = "#a4a7b3";
-                pen.fillRect(sx(room.x), floor - unit * 3.2, 5, unit * 3.2);
-                pen.fillStyle = "#ffedb0";
-                pen.fillRect(sx(room.x + 2.5), floor - unit * 3.2, unit, 6);
+                art.fillStyle = room.color;
+                art.fillRect(sx(room.x), floor - unit * 3.2, room.w * scale + 1, unit * 3.2);
+                grain(art, sx(room.x), floor - unit * 3.2, room.w * scale, unit * 3.2, 0.45);
+                art.fillStyle = "rgba(0,0,0,.35)";
+                for (let y = 0.8; y < 3.2; y += 0.8) art.fillRect(sx(room.x), floor - unit * y, room.w * scale, 2);
+                for (let x = 1.5; x < room.w; x += 1.5) art.fillRect(sx(room.x + x), floor - unit * 3.2, 2, unit * 3.2);
+                art.fillStyle = "#6e4a32";
+                art.fillRect(sx(room.x), floor - unit * 2.9, room.w * scale, unit * 0.12);
+                art.fillStyle = "#77756d";
+                art.fillRect(sx(room.x), floor - unit * 3.2, 5, unit * 3.2);
+                if (!dark()) {
+                    const x = sx(room.x + 3);
+                    const cone = art.createLinearGradient(0, floor - unit * 3.2, 0, floor);
+                    cone.addColorStop(0, "rgba(255,215,130,.32)");
+                    cone.addColorStop(1, "rgba(255,215,130,0)");
+                    art.fillStyle = cone;
+                    art.beginPath();
+                    art.moveTo(x - unit * 0.5, floor - unit * 3.2);
+                    art.lineTo(x + unit * 0.5, floor - unit * 3.2);
+                    art.lineTo(x + unit * 2, floor);
+                    art.lineTo(x - unit * 2, floor);
+                    art.fill();
+                }
+                art.fillStyle = "#ffedb0";
+                art.fillRect(sx(room.x + 2.5), floor - unit * 3.2, unit, 6);
                 text(pen, room.title, sx(room.x + 3), floor - unit * 3.35, clamp(unit * 0.3, 11, 18));
             }
         } else {
-            pen.fillStyle = "#8a6f5a";
-            pen.fillRect(0, 0, width, floor);
-            pen.fillStyle = "#5d4a3e";
-            for (let i = 0; i < 24; i += 1) pen.fillRect(sx(i * 3.3), floor - unit * (1 + (i * 7) % 4 * 0.6), unit * 1.4, unit * (1 + (i * 7) % 4 * 0.6));
+            art.fillStyle = "#8a6f5a";
+            art.fillRect(0, 0, width, floor);
+            art.fillStyle = "#5d4a3e";
+            for (let i = 0; i < 24; i += 1) art.fillRect(sx(i * 3.3), floor - unit * (1 + (i * 7) % 4 * 0.6), unit * 1.4, unit * (1 + (i * 7) % 4 * 0.6));
         }
 
-        pen.fillStyle = me.zone === "in" ? "#383b45" : "#4a3d2c";
-        pen.fillRect(0, floor, width, height - floor);
+        art.fillStyle = me.zone === "in" ? "#383b45" : "#4a3d2c";
+        art.fillRect(0, floor, width, height - floor);
 
         // Соседние подписи — на разной высоте, чтобы не налезали друг на друга.
         const row = new Map(map.things.filter((thing) => thing.zone === me.zone)
@@ -474,28 +580,52 @@ export function createWorld(container, { map, view, onUse }) {
         for (const thing of map.things) {
             if (thing.zone !== me.zone) continue;
             if (broken(thing)) {
-                pen.fillStyle = `rgba(230,60,50,${0.35 + 0.3 * Math.abs(Math.sin(performance.now() / 250))})`;
-                pen.fillRect(sx(thing.x) - unit * 0.65, floor - unit * 1.5, unit * 1.3, unit * 1.5);
+                art.fillStyle = `rgba(230,60,50,${0.35 + 0.3 * Math.abs(Math.sin(performance.now() / 250))})`;
+                art.fillRect(sx(thing.x) - unit * 0.65, floor - unit * 1.5, unit * 1.3, unit * 1.5);
             }
-            pen.fillStyle = "rgba(0,0,0,.35)";
-            pen.fillRect(sx(thing.x) - unit * 0.5, floor - unit * 0.55, unit, unit * 0.55);
+            art.fillStyle = "rgba(0,0,0,.35)";
+            art.fillRect(sx(thing.x) - unit * 0.5, floor - unit * 0.55, unit, unit * 0.55);
             text(pen, thing.icon, sx(thing.x), floor - unit * 0.55, unit * 0.8);
             text(pen, thing.title, sx(thing.x), floor + 16 + row.get(thing.id) * 15, 11, broken(thing) ? "#ff8a80" : "#cfd4ea");
         }
 
         for (const other of others.values()) {
             if (other.zone !== me.zone) continue;
-            figure(pen, sx(other.x), floor, unit, COLORS[other.seat % 16], other);
+            figure(art, sx(other.x), floor, unit, COLORS[other.seat % 16], { ...other, ...looks(other.seat) });
             text(pen, `${other.voice ? "🎤 " : ""}${names[other.seat] || ""}`, sx(other.x), floor - unit * (2 + (other.seat % 3) * 0.28), 12, "#ffe9a6");
         }
 
-        figure(pen, sx(me.x), floor, unit, COLORS[state.you % 16], { ...me, gear: state.world.gear });
+        figure(art, sx(me.x), floor, unit, COLORS[state.you % 16], { ...me, gear: state.world.gear, ...looks(state.you) });
         text(pen, "Ты", sx(me.x), floor - unit * 2.05, 13, "#9effd0");
 
+        grain(art, 0, floor, width, height - floor, 0.4);
+        const edge = art.createRadialGradient(width / 2, floor - unit, unit * 2, width / 2, floor - unit, Math.max(width, height) * 0.75);
+        edge.addColorStop(0, "rgba(0,0,0,0)");
+        edge.addColorStop(1, "rgba(0,0,0,.75)");
+        art.fillStyle = edge;
+        art.fillRect(0, 0, width, height);
+
         if (dark()) {
-            pen.fillStyle = "rgba(0,0,10,.45)";
-            pen.fillRect(0, 0, width, height);
+            art.fillStyle = "rgba(40,0,0,.45)";
+            art.fillRect(0, 0, width, height);
         }
+    }
+
+    /** Кто это: пол и беременность видны со стороны. */
+    function looks(seat) {
+        const person = state.players[seat];
+
+        return { female: person?.sex === "Женщина", pregnant: Boolean(person?.pregnant) };
+    }
+
+    /** Зернистая фактура поверх поверхности. */
+    function grain(pen, x, y, w, h, strength) {
+        pen.save();
+        pen.globalAlpha = strength;
+        pen.fillStyle = pen.createPattern(noise, "repeat");
+        pen.translate(x, y);
+        pen.fillRect(0, 0, w, h);
+        pen.restore();
     }
 
     function tick(now) {
@@ -533,9 +663,21 @@ export function createWorld(container, { map, view, onUse }) {
         pen.setTransform(ratio, 0, 0, ratio, 0, 0);
         pen.clearRect(0, 0, width, height);
 
-        if (scene) draw3d(pen, width, height);
-        else if (flat === "1d") draw1d(pen, width, height);
-        else draw2d(pen, width, height);
+        if (scene) {
+            canvas.classList.toggle("is-retro", retro());
+            draw3d(pen, width, height);
+        } else {
+            // Пиксельный стиль — короткая сторона около 270 точек.
+            const low = retro() ? Math.min(1, 270 / Math.max(1, Math.min(width, height))) : ratio;
+            if (canvas.width !== Math.round(width * low) || canvas.height !== Math.round(height * low)) {
+                canvas.width = Math.round(width * low);
+                canvas.height = Math.round(height * low);
+            }
+            canvas.classList.toggle("is-retro", retro());
+            art.setTransform(low, 0, 0, low, 0, 0);
+            art.imageSmoothingEnabled = false;
+            (flat === "1d" ? draw1d : draw2d)(art, pen, width, height);
+        }
 
         target = nearest();
         prompt.hidden = !target;

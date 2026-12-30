@@ -373,6 +373,24 @@
 .bunker-stage[hidden], .bunker-hud[hidden], .bunker-board[hidden] { display: none; }
 .bunker-canvas, .bunker-overlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .bunker-overlay { touch-action: none; cursor: grab; }
+.bunker-canvas.is-retro { image-rendering: pixelated; }
+.bunker-hero { position: relative; flex: none; border: 1px solid #c9a227; border-radius: 12px; overflow: hidden; background: #0d0f14; }
+.bunker-cover { display: block; width: 100%; max-height: 46vh; object-fit: cover; image-rendering: pixelated; }
+.bunker-hero strong { position: absolute; left: 10px; top: 8px; padding: 2px 10px; background: #e2b60f; color: #14120a; font-weight: 800; letter-spacing: 2px; }
+.bunker-person, .bunker-survivor { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-top: 1px solid #2a3150; overflow-wrap: anywhere; }
+.bunker-rounds { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.bunker-round { display: grid; grid-template-columns: 62px 1fr 1fr; gap: 6px; overflow-wrap: anywhere; }
+.bunker-round .is-find { color: #7fd99a; }
+.bunker-round .is-threat { color: #ff8f86; }
+.bunker-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.bunker-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px; border-radius: 12px; border: 1px solid #2f6b45; background: rgba(30, 70, 45, .25); }
+.bunker-side.is-out { border-color: #7a3632; background: rgba(90, 35, 32, .25); }
+.bunker-percent { font-size: 34px; color: #7fd99a; }
+.bunker-side.is-out .bunker-percent { color: #ff8f86; }
+.bunker-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.bunker-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 4px 2px; border-radius: 6px; background: #e2b60f; color: #14120a; text-align: center; }
+.bunker-tile b { font-size: 20px; }
+.bunker-tile small { font-size: 9px; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
 .is-playing .bunker-board { position: relative; z-index: 3; background: rgba(12, 14, 24, .97); }
 .bunker-hud { position: absolute; z-index: 2; top: 6px; left: 6px; right: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
 .bunker-chips { display: flex; flex-wrap: wrap; gap: 4px; }

@@ -45,8 +45,11 @@ function draw(time) {
     }
 
     context.clearRect(0, 0, width, height);
-    context.fillStyle = getComputedStyle(document.documentElement)
+    const accent = getComputedStyle(document.documentElement)
         .getPropertyValue("--accent").trim() || "#a78bfa";
+
+    drawFloor(context, width, height, accent);
+    context.fillStyle = accent;
 
     const size = Math.max(width, height) * 0.55;
     const sin = Math.sin(angle);
@@ -57,13 +60,50 @@ function draw(time) {
         const depth = x * sin + z * cos + 2.1;
         const tilted = y + (depth - 2.1) * 0.28;
         const scale = size / depth;
+        const px = width / 2 + turnedX * scale;
+        const py = height / 2 + tilted * scale;
+        const radius = Math.max(0.6, 3.2 / depth);
+        const alpha = Math.max(0.15, 1.6 - depth * 0.5);
 
-        context.globalAlpha = Math.max(0.15, 1.6 - depth * 0.5);
+        // Мягкое свечение вокруг каждой искры.
+        context.globalAlpha = alpha * 0.18;
         context.beginPath();
-        context.arc(width / 2 + turnedX * scale, height / 2 + tilted * scale,
-            Math.max(0.6, 3.2 / depth), 0, Math.PI * 2);
+        context.arc(px, py, radius * 3.5, 0, Math.PI * 2);
+        context.fill();
+        context.globalAlpha = alpha;
+        context.beginPath();
+        context.arc(px, py, radius, 0, Math.PI * 2);
         context.fill();
     }
+
+    context.globalAlpha = 1;
+}
+
+/** Сетка пола, уходящая к горизонту и плывущая навстречу. */
+function drawFloor(context, width, height, color) {
+    const horizon = height * 0.68;
+    const deep = height - horizon;
+    const move = (angle * 6) % 1;
+
+    context.strokeStyle = color;
+    context.lineWidth = 1;
+
+    for (let i = 0; i < 12; i += 1) {
+        const near = (i + move) / 12;
+        context.globalAlpha = near * 0.3;
+        context.beginPath();
+        context.moveTo(0, horizon + deep * near * near);
+        context.lineTo(width, horizon + deep * near * near);
+        context.stroke();
+    }
+
+    context.globalAlpha = 0.12;
+    context.beginPath();
+    for (let i = -9; i <= 9; i += 1) {
+        context.moveTo(width / 2 + i * width * 0.025, horizon);
+        context.lineTo(width / 2 + i * width * 0.17, height);
+    }
+    context.stroke();
 }
 
 function stop() {
