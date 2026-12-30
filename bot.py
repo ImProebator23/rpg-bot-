@@ -209,6 +209,14 @@ def configure_cors(app):
 
 def configure_request_handlers(app):
 
+    def request_allowed():
+        # Обмен положениями идёт часто и без базы: у него свой счётчик,
+        # чтобы друзья из одной сети не заблокировали себе всю игру.
+        if request.path == "/api/bunker/live":
+            return security.allow(f"live:{client_address()}", limit=security.LIVE_REQUESTS)
+
+        return security.allow(client_address())
+
     @app.before_request
     def before_request():
         g.request_id = uuid.uuid4().hex
@@ -256,7 +264,7 @@ def configure_request_handlers(app):
             request.path.startswith("/api/")
             and request.path != "/api/health"
             and request.method != "OPTIONS"
-            and not security.allow(client_address())
+            and not request_allowed()
         ):
             return error_response(
                 "TOO_MANY_REQUESTS",
@@ -309,6 +317,10 @@ def configure_request_handlers(app):
                 WEB_CONTENT_SECURITY_POLICY
             )
             response.headers.pop("X-Frame-Options", None)
+            # Микрофон нужен голосовому чату «Бункера» — только своей странице.
+            response.headers["Permissions-Policy"] = (
+                "camera=(), microphone=(self), geolocation=()"
+            )
 
         started = getattr(g, "request_started", None)
 

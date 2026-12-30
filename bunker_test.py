@@ -2,8 +2,12 @@ import json
 import random
 import unittest
 
+import security
+
 import bunker
 import bunker_data
+import bunker_live
+import bunker_world
 from stories import StoryError
 
 
@@ -43,6 +47,12 @@ class RulesTests(unittest.TestCase):
                 self.assertEqual(len(bunker.alive(game)), game["seats"], (size, mode))
                 self.assertIn(game["result"]["won"], (True, False))
 
+    def test_the_game_lasts_ten_stages_with_a_card_for_each(self):
+        self.assertEqual((bunker.ROUNDS, len(bunker.CATEGORIES)), (10, 10))
+        game, rng = table(size=10)
+        finish(game, rng)
+        self.assertEqual(game["round"], 10)
+
     def test_cards_are_dealt_without_repeats(self):
         game, _ = table(size=16)
 
@@ -58,7 +68,7 @@ class RulesTests(unittest.TestCase):
         self.assertTrue(all(c["title"] is None for c in other["cards"]
                             if c["code"] not in game["players"][0]["open"]))
         self.assertNotIn("special", other)
-        self.assertEqual(len(view["mine"]), 6)
+        self.assertEqual(len(view["mine"]), 10)
         hidden = game["players"][0]["cards"]["bag"]["title"]
         self.assertNotIn(hidden, json.dumps(view["players"], ensure_ascii=False))
 
@@ -97,7 +107,7 @@ class RulesTests(unittest.TestCase):
             bunker.apply(game, uid, "vote", target, rng)
 
         self.assertTrue(game["players"][3]["out"])
-        self.assertEqual(len(game["players"][3]["open"]), 6)
+        self.assertEqual(len(game["players"][3]["open"]), 10)
         game.update(phase="vote", left=1, votes={})
         self.assertIn(3, bunker._voters(game))
 
@@ -150,6 +160,180 @@ class RulesTests(unittest.TestCase):
 
         for bad in ("coop_abcd2345", "bunker_", "bunker_abc'; --", None):
             self.assertIsNone(bunker.parse_code(bad))
+
+
+class WorldTests(unittest.TestCase):
+    def thing(self, game, seat, key, rng=None, at=None):
+        thing = bunker_world.BY_ID[key]
+        x, y = at or (thing["x"], thing["y"])
+
+        return bunker_world.use(game, seat, {"id": key, "x": x, "y": y},
+                                rng or random.Random(3), bunker.note)
+
+    def deny(self, code, game, seat, key, **more):
+        with self.assertRaises(StoryError) as error:
+            self.thing(game, seat, key, **more)
+
+        self.assertEqual(error.exception.code, code)
+
+    def game(self, view="3d"):
+        rng = random.Random(5)
+        game = bunker.new_game(1, "Хозяин", "nuclear", "basic", 6, view)
+        bunker.apply(game, 1, "start", None, rng)
+        game["world"]["systems"] = {key: 100 for key in bunker_world.SYSTEMS}
+        game["world"]["used"] = {}
+
+        for card in game["players"][0]["cards"].values():
+            card["tags"] = []
+
+        return game
+
+    def test_only_the_right_profession_repairs(self):
+        game = self.game()
+        world = game["world"]
+        world["systems"]["generator"] = 0
+        self.deny("NO_SKILL", game, 0, "generator")
+        game["players"][0]["cards"]["job"]["tags"] = ["energy"]
+        parts = world["supplies"]["parts"]
+        self.thing(game, 0, "generator")
+        self.assertEqual(world["systems"]["generator"], 50)
+        self.thing(game, 0, "generator")
+        self.assertEqual((world["systems"]["generator"], world["supplies"]["parts"]), (100, parts - 1))
+
+    def test_a_skill_card_repairs_slower_and_parts_are_needed(self):
+        game = self.game()
+        game["players"][0]["cards"]["hobby"]["tags"] = ["water"]
+        game["world"]["systems"]["water"] = 0
+        self.thing(game, 0, "water")
+        self.assertEqual(game["world"]["systems"]["water"], 34)
+        game["world"]["supplies"]["parts"] = 0
+        self.deny("NO_PARTS", game, 0, "water")
+
+    def test_going_outside_needs_suit_power_and_door(self):
+        game = self.game()
+        world = game["world"]
+        self.deny("NO_SUIT", game, 0, "exit")
+        self.thing(game, 0, "locker")
+        world["systems"]["generator"] = 0
+        self.deny("NO_POWER", game, 0, "exit")
+        world["systems"].update(generator=100, door=0)
+        self.deny("DOOR_BROKEN", game, 0, "exit")
+        world["systems"]["door"] = 100
+        self.thing(game, 0, "exit")
+        self.assertEqual(bunker_world.zone_of(game, 0), "out")
+        self.deny("WRONG_PLACE", game, 0, "pantry")
+
+        food = world["supplies"]["food"]
+        self.thing(game, 0, "shop")
+        self.deny("ALREADY", game, 0, "shop")
+        self.thing(game, 0, "hatch")
+        self.assertGreater(world["supplies"]["food"], food)
+        self.assertEqual((bunker_world.zone_of(game, 0), world["bags"]), ("in", {}))
+
+    def test_exiled_stay_outside(self):
+        game = self.game()
+        game["players"][0]["out"] = True
+        self.deny("EXILED", game, 0, "hatch")
+        self.thing(game, 0, "farm")
+
+    def test_distance_depends_on_the_view(self):
+        far = (bunker_world.BY_ID["pantry"]["x"], 8.5)
+        self.deny("TOO_FAR", self.game("2d"), 0, "pantry", at=far)
+        self.thing(self.game("1d"), 0, "pantry", at=far)
+
+    def test_bad_requests_are_refused(self):
+        game = self.game()
+
+        for value in (None, {}, {"id": "нет", "x": 1, "y": 1},
+                      {"id": "pantry", "x": True, "y": 1}, {"id": "pantry", "x": float("nan"), "y": 1}):
+            with self.assertRaises(StoryError):
+                bunker_world.use(game, 0, value, random.Random(1), bunker.note)
+
+    def test_every_thing_can_be_reached_and_used(self):
+        for thing in bunker_world.MAP["things"]:
+            game = self.game()
+            game["players"][0]["cards"]["job"]["tags"] = ["med", "tech"]
+
+            if thing["zone"] == "out":
+                game["world"]["away"] = [0]
+
+            try:
+                self.assertTrue(self.thing(game, 0, thing["id"]))
+            except StoryError as error:
+                self.assertEqual(error.code, "NO_SUIT", thing["id"])
+
+    def test_one_dimension_keeps_things_apart(self):
+        inside = sorted(t["x"] for t in bunker_world.MAP["things"] if t["zone"] == "in")
+        self.assertGreaterEqual(min(b - a for a, b in zip(inside, inside[1:])), 1.4)
+
+    def test_bots_walk_inside_the_bunker_walls(self):
+        for step in range(4000):
+            x, y, _ = bunker_world.bot_position("ABCD2345", step % 16, step * 0.37, False)
+            self.assertTrue(0 < x < bunker_world.MAP["width"] and 0 < y < 9, (x, y))
+
+            # Из комнаты в коридор — только через дверной проём.
+            if abs(y - bunker_world.ROOM_DEPTH) < 0.2:
+                self.assertTrue(2 <= x % bunker_world.ROOM_WIDTH <= 4, (x, y))
+
+
+class LiveTests(unittest.TestCase):
+    def setUp(self):
+        self.game, _ = table(size=4, humans=2)
+        bunker_live.forget("LIVE0001")
+        bunker_live.publish("LIVE0001", 1, self.game)
+        self.host = bunker_live.issue("LIVE0001", 1)
+        self.friend = bunker_live.issue("LIVE0001", 2)
+
+    def test_friends_see_each_other_and_bots(self):
+        bunker_live.tick(self.host, {"x": 5, "y": 7, "yaw": 1}, True)
+        seen = bunker_live.tick(self.friend, {"x": 9, "y": 7, "yaw": 0})
+        self.assertEqual(seen["you"], 1)
+        self.assertEqual(len(seen["players"]), 3)
+        host = next(p for p in seen["players"] if p["seat"] == 0)
+        self.assertEqual((host["x"], host["voice"], host["bot"]), (5.0, True, False))
+
+    def test_voice_signals_reach_only_the_addressee(self):
+        bunker_live.tick(self.host, signals=[{"to": 1, "data": "offer"}, {"to": 3, "data": "bot"},
+                                             {"to": 0, "data": "self"}, {"to": 1, "data": "x" * 17000}])
+        self.assertEqual(bunker_live.tick(self.friend)["signals"], [{"from": 0, "data": "offer"}])
+        self.assertEqual(bunker_live.tick(self.friend)["signals"], [])
+
+    def test_stale_or_foreign_tickets_are_refused(self):
+        for ticket in ("чужой", None, ""):
+            with self.assertRaises(StoryError):
+                bunker_live.tick(ticket)
+
+        self.game["players"][1]["uid"] = None
+        bunker_live.publish("LIVE0001", 2, self.game)
+
+        with self.assertRaises(StoryError):
+            bunker_live.tick(self.friend)
+
+    def test_bad_positions_are_refused(self):
+        with self.assertRaises(StoryError):
+            bunker_live.tick(self.host, {"x": float("inf"), "y": 0, "yaw": 0})
+
+
+class BalanceTests(unittest.TestCase):
+    def test_bot_games_can_be_won_and_lost(self):
+        results = []
+
+        for seed in range(120):
+            game, rng = table(size=4 + seed % 13, mode="basic", seed=seed)
+            finish(game, rng)
+            results.append(game["result"]["won"])
+
+        self.assertIn(True, results)
+        self.assertIn(False, results)
+
+
+class LimitTests(unittest.TestCase):
+    def test_live_limit_is_separate(self):
+        self.assertTrue(all(security.allow("a", 1.0) for _ in range(security.MAX_REQUESTS)))
+        self.assertFalse(security.allow("a", 1.0))
+        self.assertTrue(all(security.allow("live:a", 1.0, security.LIVE_REQUESTS)
+                            for _ in range(security.LIVE_REQUESTS)))
+        self.assertFalse(security.allow("live:a", 1.0, security.LIVE_REQUESTS))
 
 
 if __name__ == "__main__":

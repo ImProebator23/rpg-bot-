@@ -3,10 +3,13 @@
 from flask import Blueprint
 
 import bunker
+import bunker_live
+import bunker_world
 from api_core import (
     APIError,
     api_response,
     current_user_id,
+    handle_api_exception,
     protected,
     read_json_body,
     validate_query_fields,
@@ -49,13 +52,13 @@ def current_route():
 @protected()
 def create_route():
     user_id = request_user()
-    data = body("scenario", "mode", "size", "solo")
+    data = body("scenario", "mode", "size", "solo", "view")
 
-    if not all(isinstance(data[key], str) for key in ("scenario", "mode")):
+    if not all(isinstance(data[key], str) for key in ("scenario", "mode", "view")):
         raise APIError("INVALID_FIELD", "Неверные настройки стола.", 400)
 
     return answer(bunker.create(
-        user_id, data["scenario"], data["mode"], data["size"], data["solo"] is True
+        user_id, data["scenario"], data["mode"], data["size"], data["solo"] is True, data["view"]
     ))
 
 
@@ -88,6 +91,34 @@ def leave_route():
     bunker.quit_game(user_id)
 
     return answer(None)
+
+
+@bunker_api.post("/live/join")
+@protected()
+def live_join_route():
+    user_id = request_user()
+    read_json_body(allowed_fields=set(), required_fields=set())
+
+    return api_response({"ticket": bunker.live_ticket(user_id), "map": bunker_world.MAP})
+
+
+# Частые обращения идут по пропуску: без базы и общего лимита запросов.
+@bunker_api.post("/live")
+def live_route():
+    try:
+        validate_query_fields()
+        data = read_json_body(
+            allowed_fields={"ticket", "position", "voice", "signals"},
+            required_fields={"ticket"},
+        )
+        signals = data.get("signals")
+
+        return api_response(bunker_live.tick(
+            data["ticket"], data.get("position"), data.get("voice"),
+            signals if isinstance(signals, list) else (),
+        ))
+    except Exception as error:
+        return handle_api_exception(error)
 
 
 def register_bunker_routes(app):

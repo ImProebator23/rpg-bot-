@@ -7,9 +7,13 @@
 
 import { api } from "./api.js";
 import { showToast } from "./app.js";
+import { createVoice } from "./bunker-voice.js";
+import { createWorld } from "./bunker-world.js";
 import { el } from "./ui.js";
 
-const POLL_MS = 3000;
+const POLL_MS = 4000;       // запасной опрос, если быстрая связь пропала
+const LIVE_MS = 350;        // обмен положениями с друзьями
+const SOLO_MS = 700;        // с ботами спешить некуда
 
 let dialog = null;
 let title = null;
@@ -22,6 +26,22 @@ let catalog = null;
 let busy = false;
 let timer = null;
 let shown = "";
+let stage = null;
+let hud = null;
+let tools = null;
+let world = null;          // ходьба по бункеру
+let worldKey = "";
+let ticket = "";
+let map = null;
+let liveTimer = null;
+let liveFails = 0;
+let fetched = 0;
+let outbox = [];
+let voice = null;
+let panel = false;         // открыт ли стол с картами поверх бункера
+let chatOpen = false;
+let unread = 0;
+let heard = 0;
 
 function button(text, handler, on = false) {
     const node = el("button", `button button-secondary${on ? " is-on" : ""}`, text);
@@ -61,6 +81,7 @@ function labelled(text, field) {
 // ------------------------------------------------------------
 
 function take(data) {
+    if (data.game?.message) showToast(data.game.message, "success");
     // Опоздавший ответ опроса не должен откатывать стол назад.
     if (game && data.game?.code === game.code && data.game.version < game.version) return;
     game = data.game;
@@ -85,15 +106,67 @@ async function call(work) {
 
 const act = (action, value = null) => call(() => api.post("/api/bunker/act", { action, value }));
 
-async function poll() {
-    if (busy || !dialog?.open || !game || document.hidden) return;
-    // Против ботов без друзей стол меняется только от своих действий.
-    if (game.phase !== "lobby" && game.players.filter((player) => !player.bot).length < 2) return;
+async function refresh() {
+    if (busy || document.hidden) return;
+    fetched = Date.now();
 
     try {
         const data = await api.get("/api/bunker");
         if (!busy) take(data);
     } catch { /* Связь вернётся — стол обновится на следующем круге. */ }
+}
+
+function poll() {
+    // Обычно об изменениях сообщает быстрая связь.
+    if (dialog?.open && game && game.friends && liveFails > 2) refresh();
+}
+
+/** Частый обмен: кто где стоит, голос и номер состояния стола. */
+async function live() {
+    clearTimeout(liveTimer);
+    if (!dialog?.open) return;
+    const playing = game && game.phase !== "lobby";
+
+    if (game && !document.hidden && (game.friends || playing)) {
+        try {
+            if (!ticket) {
+                const answer = await api.post("/api/bunker/live/join", {});
+                ticket = answer.ticket;
+                map = answer.map;
+                render();
+            }
+
+            const signals = outbox.splice(0);
+            const answer = await api.post("/api/bunker/live", {
+                ticket, position: world ? world.position() : null, voice: voice.on, signals
+            });
+            liveFails = 0;
+            world?.people(answer.players);
+            voice.sync(answer.you, answer.players, answer.signals);
+            // Стол изменился: кто-то сходил, проголосовал или что-то починил.
+            if ((answer.version > game.version || answer.you !== game.you) && Date.now() - fetched > 1400) {
+                await refresh();
+            }
+        } catch (error) {
+            liveFails += 1;
+            if (error.status === 404 || error.code === "BAD_TICKET") ticket = "";
+        }
+    }
+
+    liveTimer = setTimeout(live, liveFails > 2 ? 3000 : game?.friends ? LIVE_MS : SOLO_MS);
+}
+
+function toggleVoice() {
+    if (voice.on) {
+        voice.stop();
+        render(true);
+        return;
+    }
+
+    voice.start().then(() => {
+        showToast("Микрофон включён. Друзья услышат тебя, когда тоже включат голос.", "success");
+        render(true);
+    }, (error) => showToast(error.message, "error"));
 }
 
 // ------------------------------------------------------------
@@ -103,11 +176,14 @@ async function poll() {
 const RULES = [
     "Случилась катастрофа. Мест в бункере вдвое меньше, чем людей.",
     "У каждого шесть карт: профессия, биология, здоровье, хобби, багаж и факт, а ещё одно особое условие.",
-    "Пять раундов. В каждом открывается комната бункера и угроза, затем каждый по очереди открывает одну карту и доказывает свою пользу.",
+    "Десять этапов. В каждом открывается комната бункера и угроза, что-то ломается, затем каждый по очереди открывает одну карту и доказывает свою пользу.",
+    "По бункеру можно ходить. Чинить может тот, чья профессия или навык подходит, и нужны запчасти.",
+    "Наружу выходят в костюме из шкафа шлюза, когда работают генератор и гермодверь. Там припасы и запчасти.",
     "После обсуждения голосование. Изгнанный открывает все карты, но продолжает спорить и голосовать.",
     "При равенстве голосов кандидаты оправдываются и идёт переголосование, затем жребий.",
     "Базовый режим: кто в бункере — победил; от 8 игроков нужна пара, способная продолжить род.",
-    "История выживания: в финале бункер встречает угрозу и саму катастрофу — нужны хотя бы три полезные карты."
+    "История выживания: в финале бункер встречает угрозу и саму катастрофу — нужны хотя бы пять полезных карт.",
+    "В финале группа проиграет, если кончились еда или вода, пал дух или работает меньше пяти систем."
 ];
 
 function setupScreen() {
@@ -116,13 +192,14 @@ function setupScreen() {
     const mode = select(catalog.modes.map((item) => [item.key, item.title]), "basic");
     const size = select(Array.from({ length: catalog.max - catalog.min + 1 }, (_, i) =>
         [String(catalog.min + i), String(catalog.min + i)]), "8");
+    const look = select(catalog.views.map((item) => [item.key, item.title]), "3d");
     const story = line("");
     scenario.addEventListener("change", () => {
         story.textContent = catalog.scenarios.find((item) => item.key === scenario.value)?.story || "";
     });
 
     const create = (solo) => call(() => api.post("/api/bunker/create", {
-        scenario: scenario.value, mode: mode.value, size: Number(size.value), solo
+        scenario: scenario.value, mode: mode.value, size: Number(size.value), solo, view: look.value
     }));
 
     const code = el("input", "coop-input");
@@ -136,6 +213,7 @@ function setupScreen() {
         heading("Новая партия"),
         labelled("Сюжет", scenario), story,
         labelled("Режим", mode),
+        labelled("Вид бункера", look),
         labelled("Игроков за столом", size),
         box("front-tabs",
             button("🤖 Играть с ботами", () => create(true)),
@@ -156,6 +234,7 @@ function lobbyScreen() {
         heading("Ждём друзей"),
         line(game.scenario ? game.scenario.title : "Катастрофа будет случайной."),
         line(`Режим: ${game.mode_title}.`),
+        line(`Вид: ${catalog.views.find((item) => item.key === game.view).title}.`),
         named(el("p", "bunker-code", game.code)),
         button("Скопировать приглашение", async () => {
             try {
@@ -199,7 +278,7 @@ function actions() {
             nodes.push(box("front-tabs", ...game.mine
                 .filter((card) => !card.open && (!first || card.code === "job"))
                 .map((card) => named(button(`${card.label}: ${card.title}`, () => act("reveal", card.code))))),
-            line("Расскажи в чате, чем ты полезен бункеру."));
+            game.friends ? line("Расскажи друзьям, чем ты полезен бункеру.") : null);
         } else {
             nodes.push(named(line(`Ходит ${names(game.turn)}…`)));
         }
@@ -292,20 +371,131 @@ function playScreen() {
 }
 
 // ------------------------------------------------------------
+// Бункер вокруг игрока
+// ------------------------------------------------------------
+
+/** Что от игрока ждут прямо сейчас. */
+function call2action() {
+    if (game.phase === "done") return "🏁 Итоги партии";
+    if (game.phase === "reveal" && game.turn === game.you) return "🎴 Твой ход: открой карту";
+    if (game.phase === "discuss" && !game.players[game.you].ready) return "🗳 Обсуждение: готов дальше?";
+    if (game.targets.length && (game.my_vote === null || game.my_vote === undefined)) return "🗳 Голосуй: кого изгнать";
+    return "";
+}
+
+function chip(text, warn = false) {
+    return named(el("span", warn ? "bunker-chip is-bad" : "bunker-chip", text));
+}
+
+function renderHud() {
+    const { supplies, systems, morale, bag, zone } = game.world;
+    const broken = Object.values(systems).filter((item) => item.state < 100);
+    const carried = Object.values(bag).reduce((sum, value) => sum + value, 0);
+    const me = game.players[game.you];
+    const wanted = call2action();
+    const top = box("bunker-chips",
+        chip(`Этап ${game.round}/${game.rounds}`), chip(`🥫 ${supplies.food}`, !supplies.food),
+        chip(`💧 ${supplies.water}`, !supplies.water), chip(`🔩 ${supplies.parts}`, !supplies.parts),
+        chip(`💊 ${supplies.meds}`), chip(`🙂 ${morale}`, morale < 25),
+        carried ? chip(`🎒 ${carried}`) : null,
+        zone === "out" ? chip(me.out ? "Изгнан: ты снаружи" : "Ты на поверхности", me.out) : null);
+    const faults = broken.length
+        ? box("bunker-chips", ...broken.map((item) => chip(`⚠ ${item.icon} ${item.title} ${item.state}%`, true)))
+        : null;
+    const ask = wanted ? button(wanted, () => {
+        panel = true;
+        render(true);
+    }) : null;
+    ask?.classList.add("bunker-ask");
+    hud.replaceChildren(...[top, faults, ask].filter(Boolean));
+}
+
+function renderTools(playing) {
+    const nodes = [];
+
+    if (playing) {
+        nodes.push(button(panel ? "🏠 Бункер" : "🎴 Стол", () => {
+            panel = !panel;
+            chatOpen = false;
+            render(true);
+        }, panel));
+    }
+
+    if (game?.friends) {
+        nodes.push(button(unread ? `💬 ${unread}` : "💬 Чат", () => {
+            chatOpen = !chatOpen;
+            unread = 0;
+            render(true);
+        }, chatOpen), button(voice.on ? "🎤 Вкл" : "🎤 Голос", toggleVoice, voice.on));
+    }
+
+    if (document.fullscreenEnabled) {
+        nodes.push(button("⛶", () => (document.fullscreenElement
+            ? document.exitFullscreen() : dialog.requestFullscreen()).catch(() => {})));
+    }
+
+    tools.replaceChildren(...nodes, button("Закрыть", () => dialog.close()));
+}
+
+function dropWorld() {
+    world?.destroy();
+    world = null;
+    worldKey = "";
+}
+
+/** Мир создаётся один раз на партию и дальше только обновляется. */
+function syncWorld(playing) {
+    if (!playing || !map) {
+        dropWorld();
+        return;
+    }
+
+    const key = `${game.code}:${game.view}`;
+
+    if (key !== worldKey) {
+        dropWorld();
+        worldKey = key;
+        world = createWorld(stage, {
+            map, view: game.view,
+            onUse: (id, x, y) => act("use", { id, x, y })
+        });
+        if (game.view === "3d" && world.flat !== "3d") {
+            showToast("Это устройство не поддерживает 3D — показываю вид сверху.", "error");
+        }
+    }
+
+    world.update(game);
+}
+
+// ------------------------------------------------------------
 // Окно
 // ------------------------------------------------------------
 
-function render() {
+function render(force = false) {
     if (!dialog) return;
-    const key = JSON.stringify(game ? [game.code, game.version] : ["setup"]);
-    talk.hidden = !game;
-    title.textContent = game?.round ? `☢ Бункер · раунд ${game.round} из ${game.rounds}` : "☢ Бункер";
+    const key = JSON.stringify(game ? [game.code, game.version, Boolean(map)] : ["setup"]);
+    const playing = Boolean(game) && game.phase !== "lobby";
+    title.textContent = game?.round ? `☢ Бункер · этап ${game.round} из ${game.rounds}` : "☢ Бункер";
 
     // Не перерисовываем без изменений, чтобы не сбивать выбранное в списках.
-    if (key === shown && game) return;
+    if (key === shown && game && !force) return;
     shown = key;
 
-    const playing = game && game.phase !== "lobby";
+    if (game?.phase === "done" && !force) panel = true;
+    const messageCount = game?.chat.length || 0;
+    if (!chatOpen && messageCount > heard) unread += messageCount - heard;
+    heard = messageCount;
+
+    syncWorld(playing);
+    dialog.classList.toggle("is-playing", playing);
+    stage.hidden = !playing;
+    hud.hidden = !playing || panel;
+    board.hidden = playing && !panel;
+    talk.hidden = !game?.friends || !chatOpen;
+    dialog.classList.toggle("has-chat", !talk.hidden);
+    renderTools(playing);
+    if (playing) renderHud();
+
     const open = [...board.querySelectorAll("details")].map((node) => node.open);
     const scroll = board.scrollTop;
     const nodes = !game ? setupScreen() : playing ? playScreen() : lobbyScreen();
@@ -313,7 +503,14 @@ function render() {
     if (game) {
         nodes.push(button("Выйти из-за стола", () => {
             if (confirm("Выйти из партии? Твоё место займёт бот.")) {
-                call(() => api.post("/api/bunker/leave", {}));
+                call(async () => {
+                    const answer = await api.post("/api/bunker/leave", {});
+                    voice.stop();
+                    ticket = "";
+                    panel = false;
+                    chatOpen = false;
+                    return answer;
+                });
             }
         }));
     }
@@ -342,21 +539,30 @@ function build() {
     dialog = el("dialog", "front-dialog bunker-dialog");
     dialog.setAttribute("aria-label", "Игра Бункер");
     title = el("strong", "", "☢ Бункер");
+    tools = el("div", "bunker-tools");
     board = el("div", "bunker-board");
+    stage = el("div", "bunker-stage");
+    hud = el("div", "bunker-hud");
     messages = el("div", "bunker-messages");
     entry = el("input", "coop-input");
-    entry.placeholder = "Твоя речь за столом";
+    entry.placeholder = "Сообщение друзьям";
     entry.maxLength = 300;
     entry.addEventListener("keydown", (event) => {
         if (event.key === "Enter") say();
     });
     talk = box("bunker-talk", messages, box("bunker-say", entry, button("Сказать", say)));
-    dialog.append(box("front-head", title, button("Закрыть", () => dialog.close())),
-        box("bunker-body", board, talk));
+    voice = createVoice({ send: (to, data) => outbox.push({ to, data }) });
+    dialog.append(box("front-head", title, tools), box("bunker-body", stage, hud, board, talk));
     document.body.append(dialog);
     dialog.addEventListener("close", () => {
         clearInterval(timer);
+        clearTimeout(liveTimer);
         timer = null;
+        voice.stop();
+        dropWorld();
+        ticket = "";
+        outbox = [];
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     });
 }
 
@@ -364,8 +570,17 @@ export async function openBunker(code = "") {
     if (!dialog) build();
     if (!dialog.open) dialog.showModal();
     shown = "";
-    board.replaceChildren(line("Накрываю стол…"));
+    game = null;
+    panel = false;
+    chatOpen = false;
+    unread = 0;
+    heard = 0;
+    board.hidden = false;
+    stage.hidden = true;
+    hud.hidden = true;
     talk.hidden = true;
+    board.replaceChildren(line("Накрываю стол…"));
+    renderTools(false);
     clearInterval(timer);
     timer = setInterval(poll, POLL_MS);
 
@@ -374,6 +589,7 @@ export async function openBunker(code = "") {
     // Приглашение не подошло — покажем свой стол или создание нового.
     if (code && !game) await call(() => api.get("/api/bunker"));
     if (!catalog) board.replaceChildren(line("Бункер сейчас недоступен. Закрой окно и открой снова."));
+    live();
 }
 
 export function initializeBunker() {

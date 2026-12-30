@@ -10,25 +10,44 @@ import secrets
 import threading
 
 import bunker_data as data
+import bunker_live
+import bunker_world
 from database import db
 from stories import StoryError
 
 MIN_PLAYERS = 4
 MAX_PLAYERS = 16
-ROUNDS = 5
+ROUNDS = 10
 CATEGORIES = (
     ("job", "Профессия"), ("bio", "Биология"), ("health", "Здоровье"),
     ("hobby", "Хобби"), ("bag", "Багаж"), ("fact", "Факт"),
+    ("skill", "Навык"), ("trait", "Характер"), ("phobia", "Фобия"), ("secret", "Секрет"),
 )
 NAMES = dict(CATEGORIES)
-# Сколько изгоняют в каждом из пяти раундов при 4–16 игроках.
-SCHEDULE = {
-    4: (0, 0, 0, 1, 1), 5: (0, 0, 1, 1, 1), 6: (0, 0, 1, 1, 1),
-    7: (0, 1, 1, 1, 1), 8: (0, 1, 1, 1, 1), 9: (0, 1, 1, 1, 2),
-    10: (0, 1, 1, 1, 2), 11: (0, 1, 1, 2, 2), 12: (0, 1, 1, 2, 2),
-    13: (0, 1, 2, 2, 2), 14: (0, 1, 2, 2, 2), 15: (0, 2, 2, 2, 2),
-    16: (0, 2, 2, 2, 2),
+
+
+def _plan(count):
+    """Когда изгоняют: в первом этапе никогда, дальше равномерно до десятого."""
+
+    plan = [0] * ROUNDS
+    exiles = count - count // 2
+
+    for j in range(exiles):
+        plan[ROUNDS - 1 - j * (ROUNDS - 1) // exiles] += 1
+
+    return tuple(plan)
+
+
+# Сколько изгоняют на каждом из десяти этапов при 4–16 игроках.
+SCHEDULE = {count: _plan(count) for count in range(MIN_PLAYERS, MAX_PLAYERS + 1)}
+# Колода каждой карты (биология составляется отдельно).
+DECKS = {
+    "job": data.PROFESSIONS, "health": data.HEALTH, "hobby": data.HOBBIES,
+    "bag": data.BAGGAGE, "fact": data.FACTS, "skill": data.SKILLS,
+    "trait": data.TRAITS, "phobia": data.PHOBIAS, "secret": data.SECRETS,
 }
+# Версия правил: партии старого образца возвращаются в комнату ожидания.
+RULES_VERSION = 2
 MODES = {"basic": "Базовый", "story": "История выживания"}
 BOT_NAMES = (
     "Аркадий", "Вера", "Глеб", "Дарина", "Егор", "Жанна", "Захар", "Инга",
@@ -36,7 +55,7 @@ BOT_NAMES = (
 )
 CHAT_LIMIT = 80
 MESSAGE_LIMIT = 300
-USEFUL_NEEDED = 3
+USEFUL_NEEDED = 5
 
 
 def fail(code, message, status=400):
@@ -74,11 +93,7 @@ def _card(row):
 def _decks(rng):
     """Перемешанные колоды на всю партию."""
 
-    decks = {
-        "job": list(data.PROFESSIONS), "health": list(data.HEALTH),
-        "hobby": list(data.HOBBIES), "bag": list(data.BAGGAGE),
-        "fact": list(data.FACTS),
-    }
+    decks = {code: list(rows) for code, rows in DECKS.items()}
 
     for deck in decks.values():
         rng.shuffle(deck)
@@ -90,10 +105,7 @@ def _draw(game, category, rng):
     """Новая карта взамен старой (для особых условий)."""
 
     used = {p["cards"][category]["title"] for p in game["players"]}
-    source = {
-        "job": data.PROFESSIONS, "health": data.HEALTH, "hobby": data.HOBBIES,
-        "bag": data.BAGGAGE, "fact": data.FACTS,
-    }[category]
+    source = DECKS[category]
     row = rng.choice([row for row in source if row[0] not in used] or list(source))
 
     return _health(*row) if category == "health" else _card(row)
@@ -103,17 +115,20 @@ def _draw(game, category, rng):
 # Ход партии
 # ------------------------------------------------------------
 
-def new_game(host, name, scenario="", mode="basic", size=8):
+def new_game(host, name, scenario="", mode="basic", size=8, view="3d", solo=False):
     """Комната до начала партии."""
 
     if mode not in MODES:
         fail("BAD_MODE", "Нет такого режима.")
+    if view not in bunker_world.VIEWS:
+        fail("BAD_VIEW", "Нет такого вида.")
     if scenario and scenario not in data.CATASTROPHES:
         fail("BAD_SCENARIO", "Нет такой катастрофы.")
 
     return {
         "phase": "lobby", "host": host, "mode": mode, "scenario": scenario,
         "size": clamp_size(size), "players": [_seat(host, name)],
+        "view": view, "solo": bool(solo), "rules": RULES_VERSION,
         "chat": [], "log": [],
     }
 
@@ -205,13 +220,10 @@ def start(game, rng):
     rng.shuffle(specials)
 
     for index, player in enumerate(game["players"]):
-        job, health = decks["job"][index], decks["health"][index]
+        cards = {code: _card(decks[code][index]) for code in DECKS if code != "health"}
+        cards.update(bio=_bio(rng), health=_health(*decks["health"][index]))
         player.update(
-            cards={
-                "job": _card(job), "bio": _bio(rng), "health": _health(*health),
-                "hobby": _card(decks["hobby"][index]), "bag": _card(decks["bag"][index]),
-                "fact": _card(decks["fact"][index]),
-            },
+            cards=cards,
             open=[], out=False, ready=False, used=False,
             immune=False, double=False, mute=False,
             special=specials[index % len(specials)],
@@ -230,6 +242,7 @@ def start(game, rng):
             "area": rng.choice((40, 60, 90, 120, 200)),
         },
         votes={}, candidates=None, left=0, turn=None, result=None, chat=[], log=[],
+        world=bunker_world.create(game["view"], count, rng),
     )
     note(game, f"Партия началась: {count} за столом, мест в бункере {game['seats']}.")
     _new_round(game, rng)
@@ -245,8 +258,9 @@ def _new_round(game, rng):
         player.update(ready=False, immune=False, double=False, mute=False)
 
     index = game["round"] - 1
-    note(game, f"Раунд {game['round']}. В бункере: {game['bunker'][index]['title']}. "
+    note(game, f"Этап {game['round']}. В бункере: {game['bunker'][index]['title']}. "
                f"Угроза: {game['threats'][index]['title']}.")
+    bunker_world.next_stage(game, rng, note)
 
 
 def _next_turn(game):
@@ -274,9 +288,6 @@ def reveal(game, seat, category, rng):
     note(game, f"{player['name']} открывает карту «{NAMES[category]}»: "
                f"{player['cards'][category]['title']}.")
 
-    if player["bot"]:
-        say(game, seat, _pitch(game, player, category, rng))
-
     _next_turn(game)
 
 
@@ -291,15 +302,7 @@ def _start_vote(game, rng, candidates=None):
         for player in game["players"]:
             player["immune"] = False
 
-    if candidates:
-        for seat in candidates:
-            if game["players"][seat]["bot"]:
-                say(game, seat, rng.choice((
-                    "Подождите! Без меня вы пожалеете в первую же неделю.",
-                    "Дайте шанс: я пригожусь, когда начнутся проблемы.",
-                    "Вы голосуете не за того. Посмотрите на остальных.",
-                )))
-    else:
+    if not candidates:
         _bot_specials(game, rng)
 
 
@@ -371,9 +374,7 @@ def _exile(game, seat):
     player["out"] = True
     player["open"] = [code for code, _ in CATEGORIES]
     note(game, f"🚪 {player['name']} изгнан и открывает все карты.")
-
-    if player["bot"]:
-        say(game, seat, "Что ж… Я у костра снаружи. Голосовать всё равно буду.")
+    bunker_world.exile(game, seat)
 
 
 def _end_round(game, rng):
@@ -626,32 +627,6 @@ def _bot_specials(game, rng):
             note(game, f"✨ {player['name']}: особое условие «{data.SPECIALS[code][0]}».")
 
 
-def _pitch(game, player, code, rng):
-    card = player["cards"][code]
-    useful = [data.TAGS[t] for t in card["tags"] if t in _needs(game)]
-
-    if code == "health" and card["bad"]:
-        return rng.choice((
-            f"Да, у меня {card['title'].lower()}. Но я держусь и работать могу.",
-            "Честно признаюсь сразу. Лучше так, чем вы узнаете в бункере.",
-        ))
-    if code == "bio":
-        return rng.choice(("Возраст — это опыт.", "Сил у меня хватит на всех.",
-                           "Считайте сами: кому-то же надо думать о будущем."))
-    if useful:
-        return rng.choice((
-            f"{card['title']}. Это {useful[0]}, без неё мы не протянем.",
-            f"Смотрите: {card['title']}. Когда понадобится {useful[0]}, вспомните меня.",
-            f"Моя карта — {card['title']}. Кто ещё закроет тему «{useful[0]}»?",
-        ))
-
-    return rng.choice((
-        f"{card['title']}. Не спешите смеяться, пригодится.",
-        f"Ну да, {card['title']}. Зато со мной не скучно.",
-        "Главное в бункере — не сойти с ума. Я помогу.",
-    ))
-
-
 # ------------------------------------------------------------
 # Финал
 # ------------------------------------------------------------
@@ -730,6 +705,10 @@ def _finish(game, rng):
     else:
         won = bool(inside)
 
+    for reason in bunker_world.verdict(game["world"]):
+        won = False
+        lines.append(reason)
+
     if won and rebirth and not _pair(game, inside):
         won = False
         lines.append("Выжившие не смогут продолжить род: человечество угаснет.")
@@ -766,6 +745,7 @@ def catalog():
         "scenarios": [{"key": k, "title": v[0], "story": v[1]}
                       for k, v in data.CATASTROPHES.items()],
         "modes": [{"key": k, "title": v} for k, v in MODES.items()],
+        "views": [{"key": k, "title": v} for k, v in bunker_world.VIEWS.items()],
         "min": MIN_PLAYERS, "max": MAX_PLAYERS,
     }
 
@@ -782,7 +762,9 @@ def view(game, uid):
         "you": seat, "host": game["host"] == uid, "size": game["size"],
         "scenario": {"title": scenario[0], "story": scenario[1],
                      "needs": [data.TAGS[t] for t in scenario[2]]} if scenario else None,
-        "chat": game["chat"], "log": game["log"],
+        "chat": game["chat"], "log": game["log"], "view": game.get("view", "3d"),
+        # Чат и голос — только там, где за столом могут быть живые друзья.
+        "friends": not game.get("solo"),
     }
 
     if game["phase"] == "lobby":
@@ -816,9 +798,22 @@ def view(game, uid):
         "my_vote": game["votes"].get(str(seat)),
         "candidates": game["candidates"],
         "result": game["result"] if done else None,
+        "world": _world_view(game, seat),
     })
 
     return result
+
+
+def _world_view(game, seat):
+    world = game["world"]
+
+    return {
+        "systems": {key: {"title": row[0], "icon": row[1], "state": world["systems"][key]}
+                    for key, row in bunker_world.SYSTEMS.items()},
+        "supplies": world["supplies"], "morale": world["morale"], "suits": world["suits"],
+        "gear": seat in world["gear"], "bag": world["bags"].get(str(seat), {}),
+        "zone": bunker_world.zone_of(game, seat),
+    }
 
 
 # ------------------------------------------------------------
@@ -890,7 +885,13 @@ def _load(conn, code):
     if not row:
         return None, 0
 
-    return json.loads(row["state"]), row["version"]
+    game = json.loads(row["state"])
+
+    if game.get("rules") != RULES_VERSION:
+        _reset(game)
+        game.update(rules=RULES_VERSION, view="3d", solo=False)
+
+    return game, row["version"]
 
 
 def _save(conn, code, game, version):
@@ -910,6 +911,7 @@ def _current(conn, user_id):
 
 
 def _show(game, code, user_id, version):
+    bunker_live.publish(code, version, game)
     result = view(game, user_id)
     result.update(code=code, version=version)
 
@@ -953,14 +955,18 @@ def _quit(conn, user_id, rng):
         _save(conn, code, game, version)
     else:
         conn.execute("DELETE FROM rpg_bunker_games WHERE code = %s", (code,))
+        bunker_live.forget(code)
+        return
+
+    bunker_live.publish(code, version + 1, game)
 
 
-def create(user_id, scenario, mode, size, solo, rng=None):
+def create(user_id, scenario, mode, size, solo, view="3d", rng=None):
     ensure_schema()
     rng = rng or random.SystemRandom()
 
     with db() as conn:
-        game = new_game(user_id, _user_name(conn, user_id), scenario, mode, size)
+        game = new_game(user_id, _user_name(conn, user_id), scenario, mode, size, view, solo)
 
         if solo:
             start(game, rng)
@@ -1012,6 +1018,31 @@ def quit_game(user_id, rng=None):
         _quit(conn, user_id, rng or random.SystemRandom())
 
 
+def _reset(game):
+    """Назад в комнату ожидания с теми же людьми."""
+
+    game["players"] = [_seat(p["uid"], p["name"]) for p in game["players"] if p["uid"] is not None]
+    game.pop("world", None)
+    game.update(phase="lobby", scenario="", chat=[], log=[])
+
+
+def live_ticket(user_id):
+    """Пропуск к быстрым обращениям своего стола."""
+
+    ensure_schema()
+
+    with db() as conn:
+        code = _current(conn, user_id)
+        game, version = _load(conn, code) if code else (None, 0)
+
+    if game is None or seat_of(game, user_id) is None:
+        fail("ROOM_NOT_FOUND", "Партия не найдена.", 404)
+
+    bunker_live.publish(code, version, game)
+
+    return bunker_live.issue(code, user_id)
+
+
 def apply(game, user_id, action, value, rng):
     """Одно действие игрока за столом."""
 
@@ -1021,6 +1052,8 @@ def apply(game, user_id, action, value, rng):
         fail("NOT_IN_GAME", "Ты не за этим столом.", 404)
 
     if action == "say":
+        if game.get("solo"):
+            fail("NO_CHAT", "В игре с ботами чата нет.", 409)
         text = " ".join(value.split()) if isinstance(value, str) else ""
         if not text or len(text) > MESSAGE_LIMIT:
             fail("BAD_MESSAGE", f"Сообщение — от 1 до {MESSAGE_LIMIT} символов.")
@@ -1041,12 +1074,14 @@ def apply(game, user_id, action, value, rng):
     if action == "again":
         if game["phase"] != "done":
             fail("NOT_NOW", "Партия ещё идёт.", 409)
-        game["players"] = [_seat(p["uid"], p["name"]) for p in game["players"] if p["uid"] is not None]
-        game.update(phase="lobby", scenario="", chat=[], log=[])
+        _reset(game)
         return
 
     if game["phase"] in ("lobby", "done"):
         fail("NOT_NOW", "Партия не идёт.", 409)
+
+    if action == "use":
+        return bunker_world.use(game, seat, value, rng, note)
 
     if action == "reveal":
         reveal(game, seat, value, rng)
@@ -1079,7 +1114,11 @@ def act(user_id, action, value, rng=None):
         if game is None:
             fail("ROOM_NOT_FOUND", "Партия не найдена.", 404)
 
-        apply(game, user_id, action, value, rng)
+        message = apply(game, user_id, action, value, rng)
         _save(conn, code, game, version)
+        result = _show(game, code, user_id, version + 1)
 
-        return _show(game, code, user_id, version + 1)
+        if message:
+            result["message"] = message
+
+        return result

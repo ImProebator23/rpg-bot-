@@ -57,7 +57,7 @@ class BunkerDatabaseTests(unittest.TestCase):
                 )
 
         self.assertIsNone(bunker.current(host))
-        room = bunker.create(host, "virus", "story", 6, False)
+        room = bunker.create(host, "virus", "story", 6, False, "2d")
         self.assertEqual(room["phase"], "lobby")
 
         joined = bunker.enter(friend, room["code"])
@@ -67,6 +67,9 @@ class BunkerDatabaseTests(unittest.TestCase):
         self.assertEqual(started["round"], 1)
         self.assertEqual(len(started["players"]), 6)
         self.assertEqual(bunker.current(friend)["code"], room["code"])
+
+        self.assertEqual((started["view"], started["friends"]), ("2d", True))
+        self.assertTrue(bunker.live_ticket(friend))
 
         bunker.quit_game(friend)
         self.assertIsNone(bunker.current(friend))

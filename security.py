@@ -5,13 +5,14 @@ import time
 
 WINDOW_SECONDS = 60
 MAX_REQUESTS = 600
+LIVE_REQUESTS = 3000      # «Бункер»: положения игроков, несколько раз в секунду
 MAX_ADDRESSES = 10000
 
 _lock = threading.Lock()
 _hits = {}
 
 
-def allow(address, now=None):
+def allow(address, now=None, limit=MAX_REQUESTS):
     now = time.monotonic() if now is None else now
 
     with _lock:
@@ -25,4 +26,4 @@ def allow(address, now=None):
 
         _hits[address] = (start, count + 1)
 
-        return count < MAX_REQUESTS
+        return count < limit
