@@ -181,6 +181,15 @@ export function showToast(message, type = "info", duration = null) {
 
     container.append(toast);
 
+    // Открытое модальное окно лежит поверх страницы: поднимаем уведомление выше него.
+    if (container.showPopover) {
+        container.popover = "manual";
+        if (container.matches(":popover-open")) {
+            container.hidePopover();
+        }
+        container.showPopover();
+    }
+
     const delay = Number.isFinite(duration)
         ? Math.min(15000, Math.max(1000, duration))
         : CONFIG.limits.toastDuration;

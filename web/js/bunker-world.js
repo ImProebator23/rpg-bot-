@@ -9,6 +9,8 @@ import { buildPerson, buildStatic, buildThing, createScene, LAMPS, Mesh, project
 import { el } from "./ui.js";
 
 const SPEED = 4;
+const RUN = 1.75;             // во сколько раз бег быстрее шага
+const STRIDE = 1.5;           // клеток между звуками шагов
 const RADIUS = 0.28;
 const REACH = 2.2;
 const REACH_1D = 1.6;
@@ -46,20 +48,27 @@ function noiseTile() {
 }
 
 /** onUse(id, x, y) — действие с предметом уходит на сервер. */
-export function createWorld(container, { map, view, onUse, retro = () => true }) {
+export function createWorld(container, {
+    map, view, onUse, retro = () => true, paused = () => false, rotated = () => false,
+    sensitivity = () => 1, sound = () => {}, onMenu = () => {}
+}) {
     const canvas = el("canvas", "bunker-canvas");
     const overlay = el("canvas", "bunker-overlay");
     const prompt = el("button", "bunker-act");
     const stick = el("div", "bunker-stick");
     const knob = el("i");
     const jumpButton = el("button", "bunker-jump", "⤒");
+    const runButton = el("button", "bunker-run", "🏃");
+    runButton.type = "button";
+    runButton.setAttribute("aria-label", "Бег");
+    runButton.setAttribute("aria-pressed", "false");
     prompt.type = "button";
     prompt.hidden = true;
     prompt.dataset.noDot = "";
     jumpButton.type = "button";
     jumpButton.setAttribute("aria-label", "Подпрыгнуть");
     stick.append(knob);
-    container.replaceChildren(canvas, overlay, stick, jumpButton, prompt);
+    container.replaceChildren(canvas, overlay, stick, jumpButton, runButton, prompt);
 
     const scene = view === "3d" ? createScene(canvas) : null;
     // Плоские виды рисуются в маленький холст и растягиваются — это и есть пиксели.
@@ -88,6 +97,10 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
     let last = performance.now();
     let matrix = null;
     let scale = 30;
+    let running = false;       // кнопка бега на телефоне
+    let strode = 0;            // пройдено после прошлого шага
+    let hover = false;         // мышь без захвата: там, где захват запрещён
+    let letting = false;       // захват снимаем сами — меню не открывать
 
     // --------------------------------------------------------
     // Где можно стоять
@@ -194,6 +207,7 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
 
         holding = performance.now();
         prompt.classList.add("is-busy");
+        sound("repair");
         setTimeout(() => {
             holding = 0;
             prompt.classList.remove("is-busy");
@@ -202,7 +216,10 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
     }
 
     function jump() {
-        if (!me.lift) me.fall = 3.6;
+        if (!me.lift) {
+            me.fall = 3.6;
+            sound("jump");
+        }
     }
 
     // --------------------------------------------------------
@@ -212,10 +229,10 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
     const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
 
     function down(event) {
-        if (typing() || !container.offsetParent) return;
+        if (typing() || !container.offsetParent || paused()) return;
         if (event.code === "KeyE" || event.code === "Enter") use();
         else if (event.code === "Space") jump();
-        else if (/^(Key[WASDQ]|Arrow)/.test(event.code)) keys.add(event.code);
+        else if (/^(Key[WASDQ]|Arrow|Shift)/.test(event.code)) keys.add(event.code);
         else return;
         event.preventDefault();
     }
@@ -227,21 +244,76 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
     window.addEventListener("blur", drop);
     prompt.addEventListener("click", use);
     jumpButton.addEventListener("click", jump);
+    runButton.addEventListener("click", () => {
+        running = !running;
+        runButton.classList.toggle("is-on", running);
+        runButton.setAttribute("aria-pressed", String(running));
+    });
+
+    // Мышь: щелчок по экрану захватывает курсор, дальше голова поворачивается
+    // простым движением мыши, левая кнопка — действие, Esc — меню.
+    const locked = () => document.pointerLockElement === overlay;
+
+    function turn(dx, dy) {
+        const speed = sensitivity();
+        me.yaw += dx * 0.0026 * speed;
+        me.pitch = clamp(me.pitch - dy * 0.0022 * speed, -1.45, 1.45);
+    }
+
+    function capture() {
+        if (!overlay.requestPointerLock) {
+            hover = true;
+            return;
+        }
+
+        Promise.resolve(overlay.requestPointerLock()).catch(() => { hover = true; });
+    }
+
+    function mouse(event) {
+        if (locked() && !paused()) turn(event.movementX, event.movementY);
+    }
+
+    function lockChange() {
+        if (locked()) return;
+        keys.clear();
+        if (!letting && container.isConnected) onMenu();
+        letting = false;
+    }
+
+    const lockFailed = () => { hover = true; };
+    document.addEventListener("mousemove", mouse);
+    document.addEventListener("pointerlockchange", lockChange);
+    document.addEventListener("pointerlockerror", lockFailed);
 
     let drag = null;
     overlay.addEventListener("pointerdown", (event) => {
+        if (scene && event.pointerType === "mouse" && !hover) {
+            if (locked()) use();
+            else capture();
+            if (!hover) return;
+        }
+
         overlay.setPointerCapture(event.pointerId);
         drag = [event.pointerId, event.clientX, event.clientY];
     });
+    /** Сдвиг пальца на повёрнутом экране — в оси самой игры. */
+    const local = (x, y) => (rotated() ? [y, -x] : [x, y]);
+
     overlay.addEventListener("pointermove", (event) => {
+        if (locked()) return;
+
+        if (scene && hover && event.pointerType === "mouse") {
+            turn(event.movementX, event.movementY);
+            return;
+        }
+
         if (drag?.[0] !== event.pointerId) return;
-        const dx = event.clientX - drag[1];
-        const dy = event.clientY - drag[2];
+        const [dx, dy] = local(event.clientX - drag[1], event.clientY - drag[2]);
         drag = [event.pointerId, event.clientX, event.clientY];
 
         if (scene) {
-            me.yaw += dx * 0.006;
-            me.pitch = clamp(me.pitch - dy * 0.005, -1.45, 1.45);
+            me.yaw += dx * 0.006 * sensitivity();
+            me.pitch = clamp(me.pitch - dy * 0.005 * sensitivity(), -1.45, 1.45);
         } else {
             // В плоских видах потянув карту, можно заглянуть куда угодно.
             pan[0] = clamp(pan[0] - dx / scale, -map.width, map.width);
@@ -255,8 +327,8 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
     let finger = null;
     const steer = (event) => {
         const box = stick.getBoundingClientRect();
-        let x = (event.clientX - box.left - box.width / 2) / (box.width / 2);
-        let y = (event.clientY - box.top - box.height / 2) / (box.height / 2);
+        let [x, y] = local((event.clientX - box.left - box.width / 2) / (box.width / 2),
+            (event.clientY - box.top - box.height / 2) / (box.height / 2));
         const length = Math.hypot(x, y);
         if (length > 1) {
             x /= length;
@@ -315,8 +387,16 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
             pan[1] = 0;
         }
 
-        move(dx * SPEED * seconds, dy * SPEED * seconds);
-        me.walk += seconds * 10;
+        const fast = running || keys.has("ShiftLeft") || keys.has("ShiftRight") ? RUN : 1;
+        const [was, before] = [me.x, me.y];
+        move(dx * SPEED * fast * seconds, dy * SPEED * fast * seconds);
+        me.walk += seconds * 10 * fast;
+        strode += Math.hypot(me.x - was, me.y - before);
+
+        if (strode >= STRIDE * (fast > 1 ? 1.2 : 1)) {
+            strode = 0;
+            if (!me.lift) sound(me.zone === "out" ? "gravel" : "step", fast > 1 ? 1 : 0.7);
+        }
     }
 
     // --------------------------------------------------------
@@ -634,10 +714,11 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
         last = now;
         if (!state || !container.offsetParent) return;
 
-        walk(seconds);
+        if (!paused()) walk(seconds);
         if (me.lift || me.fall) {
             me.lift = Math.max(0, me.lift + me.fall * seconds);
             me.fall = me.lift ? me.fall - 14 * seconds : 0;
+            if (!me.lift) sound("land");
         }
 
         for (const other of others.values()) {
@@ -650,6 +731,14 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
             other.x += (other.tx - other.x) * step;
             other.y += (other.ty - other.y) * step;
             if (far > 0.05) other.walk += seconds * 10;
+
+            // Чужие шаги слышно, пока человек рядом.
+            const away = Math.hypot(other.x - me.x, other.y - me.y);
+            other.strode = (other.strode || 0) + Math.min(far, seconds * SPEED);
+            if (far > 0.2 && other.strode >= STRIDE && other.zone === me.zone && away < 8) {
+                other.strode = 0;
+                sound(me.zone === "out" ? "gravel" : "step", 0.5 * (1 - away / 8));
+            }
         }
 
         const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -691,6 +780,17 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
 
     return {
         flat,
+        /** Где мы — для фонового звука. */
+        ambience: () => (state ? (me.zone === "out" ? "out" : dark() ? "dark" : "in") : null),
+        /** Открылось окно поверх мира: отпустить мышь и клавиши. */
+        release() {
+            keys.clear();
+            rest();
+            if (locked()) {
+                letting = true;
+                document.exitPointerLock();
+            }
+        },
         /** Свежее состояние партии с сервера. */
         update(game) {
             state = game;
@@ -723,6 +823,11 @@ export function createWorld(container, { map, view, onUse, retro = () => true })
             window.removeEventListener("keydown", down);
             window.removeEventListener("keyup", up);
             window.removeEventListener("blur", drop);
+            letting = true;
+            if (locked()) document.exitPointerLock();
+            document.removeEventListener("mousemove", mouse);
+            document.removeEventListener("pointerlockchange", lockChange);
+            document.removeEventListener("pointerlockerror", lockFailed);
             container.replaceChildren();
         }
     };

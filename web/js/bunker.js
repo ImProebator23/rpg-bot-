@@ -6,8 +6,8 @@
  */
 
 import { api } from "./api.js";
-import { showToast } from "./app.js";
 import { cover } from "./bunker-art.js";
+import { createSound } from "./bunker-sound.js";
 import { createVoice } from "./bunker-voice.js";
 import { createWorld } from "./bunker-world.js";
 import { el } from "./ui.js";
@@ -45,6 +45,24 @@ let unread = 0;
 let heard = 0;
 let retro = readStyle();   // пиксельная графика или чёткая
 
+let sound = null;
+let noticeBox = null;       // одно сообщение внутри окна игры
+let noticeTimer = null;
+let menu = null;            // окно поверх мира: "main", "settings", "help", "camera"
+let menuBox = null;
+let seen = "";              // что показала камера
+let ambience = null;
+let sensitivity = readNumber("path_bunker_mouse", 1, 0.3, 2.5);
+
+function readNumber(key, fallback, low, high) {
+    try {
+        const value = Number(localStorage.getItem(key) ?? fallback);
+        return value >= low && value <= high ? value : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
 function readStyle() {
     try {
         return localStorage.getItem("path_bunker_style") !== "clean";
@@ -57,6 +75,17 @@ function saveStyle() {
     try {
         localStorage.setItem("path_bunker_style", retro ? "retro" : "clean");
     } catch { /* Настройка не сохранится — не страшно. */ }
+}
+
+/** Сообщение живёт внутри окна: видно поверх мира и поворачивается вместе с ним. */
+function notice(text, type = "info") {
+    if (!noticeBox || !text) return;
+    noticeBox.textContent = text;
+    noticeBox.classList.toggle("is-bad", type === "error");
+    noticeBox.setAttribute("role", type === "error" ? "alert" : "status");
+    noticeBox.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { noticeBox.hidden = true; }, Math.min(9000, 2500 + text.length * 40));
 }
 
 function button(text, handler, on = false) {
@@ -96,24 +125,50 @@ function labelled(text, field) {
 // Связь с сервером
 // ------------------------------------------------------------
 
+/** Что изменилось за столом — это должно быть слышно. */
+function hear(before, after) {
+    if (!before || !after || before.code !== after.code || before.phase === "lobby") {
+        if (before?.phase === "lobby" && after && after.phase !== "lobby") sound.play("stage");
+        return;
+    }
+
+    if (after.phase === "done" && before.phase !== "done") {
+        sound.play(after.result.won ? "win" : "lose");
+        return;
+    }
+
+    const broken = (table) => Object.values(table.world?.systems || {}).filter((item) => !item.state).length;
+
+    if (after.round > before.round) sound.play("stage");
+    else if (after.phase !== before.phase && after.phase.endsWith("vote")) sound.play("alert");
+    if (broken(after) > broken(before)) sound.play("break");
+    if (after.offers?.length > (before.offers?.length || 0)) sound.play("chime");
+    if (after.chat.length > before.chat.length && after.chat.at(-1).seat !== after.you) sound.play("message");
+}
+
 function take(data) {
-    if (data.game?.message) showToast(data.game.message, "success");
+    if (data.game?.message) notice(data.game.message, "success");
     // Опоздавший ответ опроса не должен откатывать стол назад.
     if (game && data.game?.code === game.code && data.game.version < game.version) return;
+    hear(game, data.game);
     game = data.game;
     catalog = data.catalog;
     render();
 }
 
 async function call(work) {
-    if (busy) return;
+    if (busy) return null;
     busy = true;
     dialog.classList.add("is-busy");
 
     try {
-        take(await work());
+        const data = await work();
+        take(data);
+        return data;
     } catch (error) {
-        showToast(error.message, "error");
+        sound.play("error");
+        notice(error.message, "error");
+        return null;
     } finally {
         busy = false;
         dialog.classList.remove("is-busy");
@@ -180,9 +235,9 @@ function toggleVoice() {
     }
 
     voice.start().then(() => {
-        showToast("Микрофон включён. Друзья услышат тебя, когда тоже включат голос.", "success");
+        notice("Микрофон включён. Друзья услышат тебя, когда тоже включат голос.", "success");
         render(true);
-    }, (error) => showToast(error.message, "error"));
+    }, (error) => notice(error.message, "error"));
 }
 
 // ------------------------------------------------------------
@@ -269,9 +324,9 @@ function lobbyScreen() {
         button("Скопировать приглашение", async () => {
             try {
                 await navigator.clipboard.writeText(inviteLink());
-                showToast("Приглашение скопировано.", "success");
+                notice("Приглашение скопировано.", "success");
             } catch {
-                showToast(inviteLink(), "success");
+                notice(inviteLink(), "success");
             }
         }),
         heading(`За столом: ${game.players.length} из ${game.size}`),
@@ -513,7 +568,10 @@ function renderHud() {
         render(true);
     }) : null;
     ask?.classList.add("bunker-ask");
-    hud.replaceChildren(...[top, faults, ask].filter(Boolean));
+    const mouse = window.matchMedia("(pointer: fine)").matches;
+    const hint = mouse ? chip(game.view === "3d" ? "Щелчок — обзор мышью. F — стол, Esc — меню."
+        : "F — стол, Esc — меню.") : null;
+    hud.replaceChildren(...[top, faults, ask, hint].filter(Boolean));
 }
 
 function renderTools(playing) {
@@ -523,6 +581,7 @@ function renderTools(playing) {
         nodes.push(button(panel ? "🏠 Бункер" : "🎴 Стол", () => {
             panel = !panel;
             chatOpen = false;
+            if (panel) world?.release();
             render(true);
         }, panel));
     }
@@ -543,12 +602,17 @@ function renderTools(playing) {
         }));
     }
 
-    if (document.fullscreenEnabled) {
-        nodes.push(button("⛶", () => (document.fullscreenElement
-            ? document.exitFullscreen() : dialog.requestFullscreen()).catch(() => {})));
+    if (window.matchMedia("(pointer: coarse)").matches) {
+        const turn = button("🔄", rotate);
+        turn.setAttribute("aria-label", "Повернуть экран");
+        nodes.push(turn);
     }
 
-    tools.replaceChildren(...nodes, button("Закрыть", () => dialog.close()));
+    if (document.fullscreenEnabled) nodes.push(button("⛶", toggleFullscreen));
+
+    if (!playing) nodes.push(button("Закрыть", () => dialog.close()));
+
+    tools.replaceChildren(...nodes, button("☰ Меню", () => (menu ? closeMenu() : openMenu("main"))));
 }
 
 function dropWorld() {
@@ -571,14 +635,183 @@ function syncWorld(playing) {
         worldKey = key;
         world = createWorld(stage, {
             map, view: game.view, retro: () => retro,
-            onUse: (id, x, y) => act("use", { id, x, y })
+            paused: () => menu !== null || panel,
+            rotated: () => dialog.classList.contains("is-rotated"),
+            sensitivity: () => sensitivity,
+            sound: (name, gain) => sound.play(name, gain),
+            onMenu: () => {
+                if (dialog.open && !menu && !panel) openMenu("main");
+            },
+            onUse: use
         });
         if (game.view === "3d" && world.flat !== "3d") {
-            showToast("Это устройство не поддерживает 3D — показываю вид сверху.", "error");
+            notice("Это устройство не поддерживает 3D — показываю вид сверху.", "error");
         }
     }
 
     world.update(game);
+}
+
+// Как звучит каждое действие с предметом.
+const USE_SOUNDS = {
+    locker: "locker", airlock: "airlock", hatch: "airlock", loot: "loot", garden: "garden", tap: "water",
+    medicine: "pills", cook: "cook", eat: "eat", sleep: "sleep", look: "click", play: "chess",
+    train: "train", read: "page", camera: "camera", tools: "repair", guard: "click"
+};
+
+async function use(id, x, y) {
+    const thing = map.things.find((item) => item.id === id);
+    const data = await act("use", { id, x, y });
+    if (!data?.game) return;
+
+    if (thing.kind === "system") {
+        sound.play(data.game.world.systems[id].state >= 100 ? "fixed" : "click");
+    } else {
+        sound.play(USE_SOUNDS[thing.kind] || "click");
+    }
+
+    // Камеры показывают, что творится наверху.
+    if (thing.kind === "camera" && data.game.message) {
+        seen = data.game.message;
+        openMenu("camera");
+    }
+}
+
+// ------------------------------------------------------------
+// Меню игры
+// ------------------------------------------------------------
+
+function openMenu(name) {
+    menu = name;
+    noticeBox.hidden = true;
+    world?.release();
+    drawMenu();
+}
+
+function closeMenu() {
+    menu = null;
+    drawMenu();
+}
+
+function slider(value, low, high, step, onChange) {
+    const node = el("input", "bunker-slider");
+    Object.assign(node, { type: "range", min: low, max: high, step });
+    node.value = value;
+    node.addEventListener("input", () => onChange(Number(node.value)));
+    return node;
+}
+
+function toggleFullscreen() {
+    (document.fullscreenElement ? document.exitFullscreen() : dialog.requestFullscreen()).catch(() => {});
+}
+
+/** Повернуть игру: вертикально ↔ горизонтально. */
+async function rotate() {
+    if (dialog.classList.contains("is-rotated")) {
+        dialog.classList.remove("is-rotated");
+        return;
+    }
+
+    try {
+        const next = screen.orientation.type.startsWith("portrait") ? "landscape" : "portrait";
+        if (!document.fullscreenElement) await dialog.requestFullscreen();
+        await screen.orientation.lock(next);
+    } catch {
+        // iPhone и некоторые приложения не дают повернуть экран — поворачиваем саму игру.
+        dialog.classList.add("is-rotated");
+    }
+}
+
+function menuScreen() {
+    const back = button("◀ Назад", () => openMenu("main"));
+
+    if (menu === "camera") {
+        return [heading("📺 Камеры наружу"), box("bunker-hero bunker-screen", cover(game.scenario_key, true)),
+            named(line(seen)), button("Закрыть камеры", closeMenu)];
+    }
+
+    if (menu === "settings") {
+        return [
+            heading("Настройки"),
+            labelled("Громкость звуков", slider(sound.volume, 0, 1, 0.05, (value) => {
+                sound.volume = value;
+                sound.play("click");
+            })),
+            labelled("Чувствительность мыши и пальца", slider(sensitivity, 0.3, 2.5, 0.1, (value) => {
+                sensitivity = value;
+                try {
+                    localStorage.setItem("path_bunker_mouse", String(value));
+                } catch { /* Настройка не сохранится — не страшно. */ }
+            })),
+            button(retro ? "Графика: пиксели" : "Графика: чёткая", () => {
+                retro = !retro;
+                saveStyle();
+                drawMenu();
+                render(true);
+            }),
+            document.fullscreenEnabled ? button("Весь экран", toggleFullscreen) : null,
+            button("🔄 Повернуть игру", rotate),
+            back
+        ];
+    }
+
+    if (menu === "help") {
+        return [
+            heading("Управление"),
+            line("Компьютер: W, A, S, D — идти, Shift — бежать, пробел — прыжок."),
+            line("Щёлкни по миру и поворачивайся простым движением мыши. Левая кнопка или E — действие."),
+            line("F — стол с картами, Esc — это меню."),
+            line("Телефон: джойстик — идти, 🏃 — бег, ⤒ — прыжок. Осматривайся пальцем по экрану."),
+            back
+        ];
+    }
+
+    const table = game && game.phase !== "lobby";
+
+    return [
+        heading("☢ Бункер"),
+        button("▶ Продолжить", closeMenu),
+        table ? button("🎴 Стол с картами", () => {
+            panel = true;
+            closeMenu();
+            render(true);
+        }) : null,
+        button("⚙ Настройки", () => openMenu("settings")),
+        button("🎮 Управление", () => openMenu("help")),
+        button("🚪 Выйти из игры", () => dialog.close()),
+        game ? line("Партия сохранится: вернуться можно с главного экрана.") : null
+    ];
+}
+
+function drawMenu() {
+    menuBox.hidden = menu === null;
+    if (menu !== null) menuBox.firstChild.replaceChildren(...menuScreen().filter(Boolean));
+}
+
+/** Клавиши окна: Esc — меню, F — стол. */
+function hotkeys(event) {
+    if (!dialog.open) return;
+    sound.wake();
+
+    if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        if (menu === null) openMenu("main");
+        else if (menu === "settings" || menu === "help") openMenu("main");
+        else closeMenu();
+        return;
+    }
+
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+
+    if (event.code === "KeyF" && !typing && !menu && game && game.phase !== "lobby") {
+        event.preventDefault();
+        panel = !panel;
+        chatOpen = false;
+        if (panel) world?.release();
+        render(true);
+    }
 }
 
 // ------------------------------------------------------------
@@ -658,6 +891,13 @@ function build() {
     stage = el("div", "bunker-stage");
     hud = el("div", "bunker-hud");
     messages = el("div", "bunker-messages");
+    sound = createSound();
+    menuBox = box("bunker-menu", el("div", "bunker-menu-card"));
+    menuBox.hidden = true;
+    noticeBox = el("button", "bunker-notice");
+    noticeBox.type = "button";
+    noticeBox.hidden = true;
+    noticeBox.addEventListener("click", () => { noticeBox.hidden = true; });
     entry = el("input", "coop-input");
     entry.placeholder = "Сообщение друзьям";
     entry.maxLength = 300;
@@ -666,7 +906,21 @@ function build() {
     });
     talk = box("bunker-talk", messages, box("bunker-say", entry, button("Сказать", say)));
     voice = createVoice({ send: (to, data) => outbox.push({ to, data }) });
-    dialog.append(box("front-head", title, tools), box("bunker-body", stage, hud, board, talk));
+    dialog.append(box("front-head", title, tools), box("bunker-body", stage, hud, board, talk, menuBox, noticeBox));
+    window.addEventListener("keydown", hotkeys, true);
+    // Звук разрешается только после нажатия.
+    dialog.addEventListener("pointerdown", (event) => {
+        sound.wake();
+        if (event.target.closest("button")) sound.play("click");
+    }, true);
+    // Окно игры не закрывается по Esc: вместо этого открывается меню.
+    dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        if (menu === null) openMenu("main");
+    });
+    document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement) dialog.classList.remove("is-rotated");
+    });
     document.body.append(dialog);
     dialog.addEventListener("close", () => {
         clearInterval(timer);
@@ -674,6 +928,12 @@ function build() {
         timer = null;
         voice.stop();
         dropWorld();
+        sound.stop();
+        clearInterval(ambience);
+        menu = null;
+        menuBox.hidden = true;
+        dialog.classList.remove("is-rotated");
+        screen.orientation?.unlock?.();
         ticket = "";
         outbox = [];
         if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -689,6 +949,12 @@ export async function openBunker(code = "") {
     chatOpen = false;
     unread = 0;
     heard = 0;
+    closeMenu();
+    noticeBox.hidden = true;
+    sound.wake();
+    sound.start();
+    clearInterval(ambience);
+    ambience = setInterval(() => sound.ambient(game && game.phase !== "lobby" ? world?.ambience() : null), 400);
     board.hidden = false;
     stage.hidden = true;
     hud.hidden = true;

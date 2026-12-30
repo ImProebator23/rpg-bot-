@@ -1181,6 +1181,19 @@ select option {
     pointer-events: none;
 }
 
+.toast-container:where([popover]) {
+    top: auto;
+    left: auto;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    color: inherit;
+    background: transparent;
+    border: 0;
+}
+
 .toast {
     padding: 15px 19px;
     background: var(--surface-raised);
